@@ -24,19 +24,19 @@ ARG NUCLEI_VERSION=v3.11.1
 # renovate: datasource=go depName=github.com/projectdiscovery/subfinder/v2
 ARG SUBFINDER_VERSION=v2.17.0
 # renovate: datasource=go depName=github.com/projectdiscovery/httpx
-ARG HTTPX_VERSION=v1.12.0
+ARG HTTPX_VERSION=v1.13.0
 # renovate: datasource=go depName=github.com/projectdiscovery/dnsx
 ARG DNSX_VERSION=v1.3.1
 # renovate: datasource=go depName=github.com/projectdiscovery/katana
-ARG KATANA_VERSION=v1.8.0
+ARG KATANA_VERSION=v1.9.0
 # renovate: datasource=go depName=github.com/ffuf/ffuf/v2
 ARG FFUF_VERSION=v2.3.0
 # renovate: datasource=go depName=github.com/OJ/gobuster/v3
 ARG GOBUSTER_VERSION=v3.8.2
 # renovate: datasource=go depName=github.com/hahwul/dalfox/v2
-ARG DALFOX_VERSION=v2.13.0
+ARG DALFOX_VERSION=v2.13.1
 # renovate: datasource=go depName=github.com/projectdiscovery/naabu/v2
-ARG NAABU_VERSION=v2.7.0
+ARG NAABU_VERSION=v2.8.0
 
 ENV GOBIN=/out CGO_ENABLED=0
 RUN apk add --no-cache ca-certificates git \
@@ -54,7 +54,7 @@ RUN apk add --no-cache libpcap-dev build-base \
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS trivy-dl
 # renovate: datasource=github-releases depName=aquasecurity/trivy
-ARG TRIVY_VERSION=0.76.2
+ARG TRIVY_VERSION=0.77.0
 RUN apk add --no-cache curl tar \
     && curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
        | tar -xz -C /usr/local/bin trivy \
@@ -108,13 +108,13 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # renovate: datasource=pypi depName=wapiti3
-ARG WAPITI_VERSION=3.3.2
+ARG WAPITI_VERSION=3.3.5
 RUN python -m venv /opt/wapiti \
     && /opt/wapiti/bin/pip install --no-cache-dir wapiti3==${WAPITI_VERSION} \
     && ln -s /opt/wapiti/bin/wapiti /usr/local/bin/wapiti
 
 # renovate: datasource=pypi depName=sqlmap
-ARG SQLMAP_VERSION=1.10.11
+ARG SQLMAP_VERSION=1.10.12
 RUN python -m venv /opt/sqlmap \
     && /opt/sqlmap/bin/pip install --no-cache-dir sqlmap==${SQLMAP_VERSION} \
     && ln -s /opt/sqlmap/bin/sqlmap /usr/local/bin/sqlmap
@@ -124,7 +124,7 @@ ARG BANDIT_VERSION=1.9.4
 # renovate: datasource=pypi depName=pip-audit
 ARG PIP_AUDIT_VERSION=2.10.1
 # renovate: datasource=pypi depName=semgrep
-ARG SEMGREP_VERSION=1.186.0
+ARG SEMGREP_VERSION=1.188.0
 RUN python -m venv /opt/security-tools \
     && /opt/security-tools/bin/pip install --no-cache-dir bandit==${BANDIT_VERSION} pip-audit==${PIP_AUDIT_VERSION} semgrep==${SEMGREP_VERSION} \
     && ln -s /opt/security-tools/bin/bandit  /usr/local/bin/bandit \
