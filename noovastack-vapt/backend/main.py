@@ -81,9 +81,9 @@ async def _seed_ai_agents():
 
 async def _seed_scan_profiles():
     from database import AsyncSessionLocal
-    from database.models import ScanProfile, User
-    from sqlalchemy import select
-    from auth import get_password_hash
+    from database.models import AuthSession, ScanProfile, User
+    from sqlalchemy import delete, select
+    from auth import get_password_hash, verify_password
 
     async with AsyncSessionLocal() as session:
         for profile_data in DEFAULT_SCAN_PROFILES:
@@ -122,8 +122,9 @@ async def _seed_scan_profiles():
                 is_active=True,
                 is_verified=True,
             ))
-        elif settings.INITIAL_ADMIN_PASSWORD is not None:
+        elif settings.INITIAL_ADMIN_PASSWORD is not None and not verify_password(settings.INITIAL_ADMIN_PASSWORD, admin.password_hash):
             admin.password_hash = get_password_hash(settings.INITIAL_ADMIN_PASSWORD)
+            await session.execute(delete(AuthSession).where(AuthSession.user_id == admin.id))
 
         await session.commit()
 

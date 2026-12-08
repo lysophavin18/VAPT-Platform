@@ -12,9 +12,12 @@ import { SeverityBadge, StatusBadge } from '@/components/ui/badge';
 import { useFindingActions, useFindings } from '@/hooks/use-findings';
 import { useProjects } from '@/hooks/use-projects';
 import { useScans } from '@/hooks/use-scans';
+import { useAuth } from '@/hooks/use-auth';
+import { canApprove, normalizeRole } from '@/lib/permissions';
 import { formatDate } from '@/lib/utils';
 
 const retestStatuses = ['ready_for_retest', 'retesting', 'fixed', 'partially_fixed', 'not_fixed', 'cannot_verify'];
+const queueableStatuses = ['confirmed', 'patch_planned', 'remediation_in_progress', 'partially_fixed', 'not_fixed', 'cannot_verify'];
 const priorityOrder = ['critical', 'high', 'medium', 'low', 'informational', 'info'];
 
 export default function RetestsPage() {
@@ -22,13 +25,16 @@ export default function RetestsPage() {
   const projects = useProjects();
   const scans = useScans();
   const actions = useFindingActions();
+  const { user } = useAuth();
+  const canReview = canApprove(user?.role);
+  const canImplement = canReview || normalizeRole(user?.role) === 'analyst';
   const [query, setQuery] = useState('');
   const [projectId, setProjectId] = useState('all');
   const [priority, setPriority] = useState('all');
   const [status, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('priority');
   const all = findings.data ?? [];
-  const candidates = all.filter((finding) => finding.status === 'confirmed' || retestStatuses.includes(finding.status));
+  const candidates = all.filter((finding) => queueableStatuses.includes(finding.status) || retestStatuses.includes(finding.status));
   const counts = Object.fromEntries(retestStatuses.map((status) => [status, all.filter((finding) => finding.status === status).length]));
   const projectNames = useMemo(() => new Map((projects.data ?? []).map((project) => [project.id, project.name])), [projects.data]);
   const scanProjects = useMemo(() => new Map((scans.data ?? []).map((scan) => [scan.id, scan.project_id])), [scans.data]);
@@ -61,8 +67,12 @@ export default function RetestsPage() {
   const clearFilters = () => { setQuery(''); setProjectId('all'); setPriority('all'); setStatusFilter('all'); setSortBy('priority'); };
 
   async function setStatus(id: string, status: string) {
-    await actions.mutateAsync({ id, action: 'status', status });
-    toast.success('Retest status updated');
+    try {
+      await actions.mutateAsync({ id, action: 'status', status });
+      toast.success('Retest status updated');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Retest status could not be updated');
+    }
   }
 
   return <>
@@ -86,7 +96,7 @@ export default function RetestsPage() {
       <div className="mt-5 overflow-x-auto">
         <table className="min-w-full text-left text-sm">
           <thead className="text-slate-500"><tr><th className="py-2">Finding</th><th>Project</th><th>Priority</th><th>Status</th><th>Last Seen</th><th>Actions</th></tr></thead>
-          <tbody>{filteredCandidates.map((finding) => { const findingProjectId = scanProjects.get(finding.scan_id); return <tr key={finding.id} className="border-t border-slate-100 dark:border-[#253348]"><td className="py-3 pr-4"><Link href={`/findings/${finding.id}`} className="font-semibold text-[#0B1F3A] hover:text-[#155EEF] hover:underline dark:text-slate-100">{finding.title}</Link><p className="mt-1 max-w-xl text-xs text-slate-500">{finding.description}</p></td><td className="pr-4">{findingProjectId ? <Link href={`/projects/${findingProjectId}`} className="font-medium text-[#155EEF] hover:underline dark:text-[#49A6DF]">{projectNames.get(findingProjectId) ?? 'Unknown project'}</Link> : <span className="text-slate-500">Unknown</span>}</td><td className="pr-4"><SeverityBadge value={finding.severity} /></td><td className="pr-4"><StatusBadge value={finding.status} /></td><td className="whitespace-nowrap pr-4">{formatDate(finding.last_seen ?? finding.created_at)}</td><td><div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setStatus(finding.id, 'ready_for_retest')} disabled={actions.isPending || finding.status === 'ready_for_retest'}><CheckCircle2 className="h-4 w-4" /> Queue</Button><Button variant="outline" onClick={() => setStatus(finding.id, 'retesting')} disabled={actions.isPending || finding.status === 'retesting'}><PlayCircle className="h-4 w-4" /> Start</Button><Button variant="outline" onClick={() => setStatus(finding.id, 'fixed')} disabled={actions.isPending}>Fixed</Button><Button variant="outline" onClick={() => setStatus(finding.id, 'partially_fixed')} disabled={actions.isPending}>Partial</Button><Button variant="outline" onClick={() => setStatus(finding.id, 'not_fixed')} disabled={actions.isPending}>Not Fixed</Button><Button variant="ghost" onClick={() => setStatus(finding.id, 'cannot_verify')} disabled={actions.isPending}>Cannot Verify</Button></div></td></tr>; })}</tbody>
+          <tbody>{filteredCandidates.map((finding) => { const findingProjectId = scanProjects.get(finding.scan_id); return <tr key={finding.id} className="border-t border-slate-100 dark:border-[#253348]"><td className="py-3 pr-4"><Link href={`/findings/${finding.id}`} className="font-semibold text-[#0B1F3A] hover:text-[#155EEF] hover:underline dark:text-slate-100">{finding.title}</Link><p className="mt-1 max-w-xl text-xs text-slate-500">{finding.description}</p></td><td className="pr-4">{findingProjectId ? <Link href={`/projects/${findingProjectId}`} className="font-medium text-[#155EEF] hover:underline dark:text-[#49A6DF]">{projectNames.get(findingProjectId) ?? 'Unknown project'}</Link> : <span className="text-slate-500">Unknown</span>}</td><td className="pr-4"><SeverityBadge value={finding.severity} /></td><td className="pr-4"><StatusBadge value={finding.status} /></td><td className="whitespace-nowrap pr-4">{formatDate(finding.last_seen ?? finding.created_at)}</td><td><div className="flex flex-wrap gap-2">{canImplement && <><Button variant="secondary" onClick={() => setStatus(finding.id, 'ready_for_retest')} disabled={actions.isPending || !queueableStatuses.includes(finding.status)}><CheckCircle2 className="h-4 w-4" /> Queue</Button><Button variant="outline" onClick={() => setStatus(finding.id, 'retesting')} disabled={actions.isPending || finding.status !== 'ready_for_retest'}><PlayCircle className="h-4 w-4" /> Start</Button></>}{canReview && finding.status === 'retesting' && <><Button variant="outline" onClick={() => setStatus(finding.id, 'fixed')} disabled={actions.isPending}>Fixed</Button><Button variant="outline" onClick={() => setStatus(finding.id, 'partially_fixed')} disabled={actions.isPending}>Partial</Button><Button variant="outline" onClick={() => setStatus(finding.id, 'not_fixed')} disabled={actions.isPending}>Not Fixed</Button><Button variant="ghost" onClick={() => setStatus(finding.id, 'cannot_verify')} disabled={actions.isPending}>Cannot Verify</Button></>}</div></td></tr>; })}</tbody>
         </table>
       </div>
       {!findings.isLoading && !candidates.length ? <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No confirmed findings are available for retest. Run a scan or verify findings first.</p> : null}

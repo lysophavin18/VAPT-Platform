@@ -7,6 +7,7 @@ export interface User {
   full_name?: string | null;
   role: UserRole;
   is_active?: boolean;
+  is_verified?: boolean;
   last_login?: string | null;
   created_at?: string | null;
 }

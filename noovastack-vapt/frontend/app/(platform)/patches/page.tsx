@@ -79,6 +79,11 @@ export default function PatchManagementPage() {
       if (!evidence?.trim()) return;
       payload.deployment_evidence = { summary: evidence.trim(), recorded_by: user?.email };
     }
+    if (target === 'completed') {
+      const notes = window.prompt('Independent verification results', row.verification_notes ?? '');
+      if (!notes?.trim()) return;
+      payload.verification_notes = notes.trim();
+    }
     if (['rejected', 'blocked', 'failed', 'rollback_required'].includes(target)) {
       const reason = window.prompt(`Reason for ${target.replaceAll('_', ' ')}`);
       if (!reason?.trim()) return;

@@ -2,7 +2,7 @@
 NoovaStack VAPT Platform - API Schemas
 """
 from datetime import datetime
-from typing import Optional, Any
+from typing import Optional, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, model_validator
@@ -28,6 +28,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=50)
     password: str = Field(min_length=8)
     full_name: str
+    role: Literal["admin", "manager", "security_team", "analyst", "viewer"] = "viewer"
 
 
 class UserResponse(BaseModel):
@@ -37,6 +38,7 @@ class UserResponse(BaseModel):
     full_name: Optional[str]
     role: str
     is_active: bool
+    is_verified: bool
     created_at: Optional[datetime]
 
     model_config = {"from_attributes": True}

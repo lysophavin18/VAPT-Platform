@@ -53,7 +53,7 @@ const telegramFindingSeverities = [
   ['informational', 'Informational'],
 ] as const;
 
-type UserProfileDraft = Pick<User, 'email' | 'username' | 'full_name' | 'role'> & { is_active: boolean };
+type UserProfileDraft = Pick<User, 'email' | 'username' | 'full_name' | 'role'> & { is_active: boolean; is_verified: boolean };
 
 export default function AdministrationPage() {
   const { token, user: currentUser } = useAuth();
@@ -71,11 +71,6 @@ export default function AdministrationPage() {
     mutationFn: (payload: typeof newUser) => api.createUser(payload, token),
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ['admin-users'] });
-      // Set role if not viewer (register defaults to viewer)
-      if (newUser.role !== 'viewer') {
-        try { await api.updateUserRole(created.id, newUser.role, token); } catch {}
-        await queryClient.invalidateQueries({ queryKey: ['admin-users'] });
-      }
       setShowCreateUser(false);
       setNewUser({ username: '', email: '', full_name: '', password: '', role: 'analyst' });
       toast.success(`User "${created.username}" created`);
@@ -151,6 +146,7 @@ export default function AdministrationPage() {
       full_name: selected.full_name ?? '',
       role: selected.role,
       is_active: Boolean(selected.is_active),
+      is_verified: Boolean(selected.is_verified),
     });
   }, [selectedUserId, users.data]);
 
@@ -407,6 +403,7 @@ export default function AdministrationPage() {
               <Field label="Email"><Input type="email" value={draftUser.email} onChange={(event) => setDraftUser((current) => current ? { ...current, email: event.target.value } : current)} /></Field>
               <Field label="Role"><Select value={draftUser.role} disabled={selectedUser.id === currentUser?.id} onChange={(event) => setDraftUser((current) => current ? { ...current, role: event.target.value as User['role'] } : current)}>{roles.map((role) => <option key={role} value={role}>{roleLabels[role] ?? role}</option>)}</Select>{draftUser.role && <p className="mt-1 text-xs text-slate-500">{roleDescriptions[draftUser.role]}</p>}</Field>
               <div className="md:col-span-2"><Toggle label="Active user account" checked={draftUser.is_active} disabled={selectedUser.id === currentUser?.id} onChange={(checked) => setDraftUser((current) => current ? { ...current, is_active: checked } : current)} /></div>
+              <div className="md:col-span-2"><Toggle label="Verified for sign-in" checked={draftUser.is_verified} disabled={selectedUser.id === currentUser?.id} onChange={(checked) => setDraftUser((current) => current ? { ...current, is_verified: checked } : current)} /></div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
               <p className="font-semibold text-[#0B1F3A]">Selected Profile</p>

@@ -10,6 +10,8 @@ async function authenticate(page: Page) {
 async function stubDashboardApis(page: Page) {
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { id: 'u1', email: 'admin@noovastack.local', username: 'admin', full_name: 'System Administrator', role: 'admin', is_active: true } }));
   await page.route('**/api/approvals**', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/dashboard/stats', (route) => route.fulfill({ json: { findings_by_severity: { critical: 3 } } }));
+  await page.route('**/api/mitigations/metrics', (route) => route.fulfill({ json: { overdue: 2 } }));
   await page.route('**/api/projects', (route) => route.fulfill({ json: [{ id: 'p1', name: 'Portal', environment: 'production', status: 'active' }] }));
   await page.route('**/api/projects/p1/assets', (route) => route.fulfill({ json: [{ id: 'a1', project_id: 'p1', asset_type: 'website', value: 'https://app.local', name: 'App', scope_status: 'in_scope', approval_status: 'approved', environment: 'production' }] }));
   await page.route('**/api/dashboard/metrics**', (route) => route.fulfill({ json: { range: { from: '2026-07-01T00:00:00', to: '2026-07-30T00:00:00' }, security_score: 84, asset_coverage: 74, remediation_completion: 61, metrics: ['Security Score', 'Active Projects', 'Approved Assets', 'Running Scans', 'Failed Scans', 'Open Findings', 'Critical Findings', 'Pending Approvals', 'Retests Required', 'Reports Ready', 'Active Automations', 'Policy Violations'].map((title, index) => ({ key: title.toLowerCase().replaceAll(' ', '_'), title, value: index === 0 ? 84 : index + 1, previous: index, change: 10, status: index === 6 ? 'critical' : index === 5 ? 'warning' : 'ok', href: '/findings' })) } }));
@@ -45,4 +47,35 @@ test('dashboard works on mobile without horizontal overflow', async ({ page }) =
   await expect(page.getByText('Security Posture Over Time')).toBeVisible();
   const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
   expect(hasOverflow).toBeFalsy();
+});
+
+test('priority cards show queue counts and apply destination filters', async ({ page }) => {
+  await authenticate(page);
+  await stubDashboardApis(page);
+  await page.route('**/api/findings?**', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/scans', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/mitigations?**', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, total_pages: 0 } }));
+  await page.goto('/dashboard');
+
+  const priority = page.getByRole('region', { name: 'Priority work' });
+  const critical = priority.getByRole('link', { name: /open critical findings/i });
+  await expect(critical).toContainText('3');
+  await expect(priority.getByRole('link', { name: /overdue mitigations/i })).toContainText('2');
+  await expect(priority.getByRole('link', { name: /pending approvals/i })).toContainText('0');
+  const findingsRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/findings' && url.searchParams.get('severity') === 'critical' && url.searchParams.get('status_filter') === 'open';
+  });
+  await critical.click();
+  await findingsRequest;
+  await expect(page.getByLabel('Finding status')).toHaveValue('open');
+
+  await page.goto('/dashboard');
+  const mitigationsRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/mitigations' && url.searchParams.get('sla_state') === 'overdue';
+  });
+  await priority.getByRole('link', { name: /overdue mitigations/i }).click();
+  await mitigationsRequest;
+  await expect(page.getByLabel('Mitigation SLA state')).toHaveValue('overdue');
 });

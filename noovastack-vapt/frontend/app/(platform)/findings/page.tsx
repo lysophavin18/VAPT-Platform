@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   AlertTriangle, ChevronDown, ChevronRight, ExternalLink,
@@ -17,6 +18,7 @@ import { useProjects } from '@/hooks/use-projects';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import { useAuth } from '@/hooks/use-auth';
+import { canApprove } from '@/lib/permissions';
 import { formatDate } from '@/lib/utils';
 import type { Finding } from '@/types';
 
@@ -96,8 +98,8 @@ function FindingRow({
 }: {
   finding: Finding;
   assetLabel: string;
-  onVerify: () => void;
-  onFp: () => void;
+  onVerify?: () => void;
+  onFp?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   return (
@@ -127,18 +129,18 @@ function FindingRow({
         <IntegrityBadge value={finding.integrity_status} />
 
         <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
-          <button
+          {onVerify && <button
             onClick={onVerify}
             className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 transition-colors"
           >
             Verify
-          </button>
-          <button
+          </button>}
+          {onFp && <button
             onClick={onFp}
             className="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 transition-colors"
           >
             FP
-          </button>
+          </button>}
           <Link href={`/findings/${finding.id}`} onClick={e => e.stopPropagation()}>
             <ExternalLink className="h-3.5 w-3.5 text-slate-400 hover:text-[#155EEF]" />
           </Link>
@@ -169,12 +171,13 @@ function FindingRow({
 
 // ── project section ──────────────────────────────────────────────────────────
 function ProjectSection({
-  projectName, findings, assetMap, actions,
+  projectName, findings, assetMap, actions, canReview,
 }: {
   projectName: string;
   findings: Finding[];
   assetMap: Map<string, string>;
   actions: ReturnType<typeof useFindingActions>;
+  canReview: boolean;
 }) {
   const [open, setOpen] = useState(true);
   const sorted = [...findings].sort((a, b) => sevOrder(a.severity) - sevOrder(b.severity));
@@ -182,7 +185,7 @@ function ProjectSection({
   function doAction(id: string, action: 'verify' | 'false-positive') {
     actions.mutate({ id, action }, {
       onSuccess: () => toast.success(action === 'verify' ? 'Finding verified' : 'Marked as false positive'),
-      onError: () => toast.error('Action failed'),
+      onError: (error) => toast.error(error.message),
     });
   }
 
@@ -229,8 +232,8 @@ function ProjectSection({
               key={f.id}
               finding={f}
               assetLabel={assetMap.get(f.asset_id ?? '') ?? f.asset_id ?? 'Unknown asset'}
-              onVerify={() => doAction(f.id, 'verify')}
-              onFp={() => doAction(f.id, 'false-positive')}
+              onVerify={canReview && ['open', 'flagged', 'candidate', 'confirmed', 'verified'].includes(f.status) ? () => doAction(f.id, 'verify') : undefined}
+              onFp={canReview && ['open', 'flagged', 'candidate', 'confirmed', 'verified'].includes(f.status) ? () => doAction(f.id, 'false-positive') : undefined}
             />
           ))}
         </div>
@@ -241,13 +244,29 @@ function ProjectSection({
 
 // ── main page ────────────────────────────────────────────────────────────────
 export default function FindingsPage() {
-  const { token } = useAuth();
-  const [severity, setSeverity] = useState('');
+  return <Suspense fallback={<p role="status">Loading findings…</p>}><FindingsRoute /></Suspense>;
+}
+
+function FindingsRoute() {
+  const params = useSearchParams();
+  const severityParam = params.get('severity') ?? '';
+  const statusParam = params.get('status') ?? '';
+  const severity = ['critical', 'high', 'medium', 'low', 'informational'].includes(severityParam) ? severityParam : '';
+  const status = ['open', 'verified', 'false_positive', 'resolved', 'accepted_risk'].includes(statusParam) ? statusParam : '';
+  return <FindingsContent key={`${severity}:${status}`} initialSeverity={severity} initialStatus={status} />;
+}
+
+function FindingsContent({ initialSeverity, initialStatus }: { initialSeverity: string; initialStatus: string }) {
+  const { token, user } = useAuth();
+  const [severity, setSeverity] = useState(initialSeverity);
   const [search, setSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
 
-  const query = severity ? `?severity=${severity}` : '';
+  const findingParams = new URLSearchParams();
+  if (severity) findingParams.set('severity', severity);
+  if (statusFilter) findingParams.set('status_filter', statusFilter);
+  const query = findingParams.size ? `?${findingParams}` : '';
   const findings = useFindings(query);
   const actions = useFindingActions();
   const projects = useProjects();
@@ -383,6 +402,7 @@ export default function FindingsPage() {
 
       {/* Status filter */}
       <select
+        aria-label="Finding status"
         className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-[#155EEF] focus:outline-none"
         value={statusFilter}
         onChange={e => setStatusFilter(e.target.value)}
@@ -437,6 +457,7 @@ export default function FindingsPage() {
             findings={pFindings}
             assetMap={assetMap}
             actions={actions}
+            canReview={canApprove(user?.role)}
           />
         ))}
       </div>

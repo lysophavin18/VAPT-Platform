@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuth } from '@/hooks/use-auth';
+import { normalizeRole } from '@/lib/permissions';
 import { useProjects } from '@/hooks/use-projects';
 import { useEngagements } from '@/hooks/use-engagements';
 import { MarkdownLite } from '@/lib/markdown-lite';
@@ -134,16 +135,16 @@ export default function SecurityAssistantPage() {
 
   const activeSession = sessions.find(s => s.id === activeId) ?? sessions[0];
   const activeMode = modes.find(m => m.id === mode) ?? modes[0];
-  const authorizationAvailable = Boolean(token) && !authLoading;
+  const authorizationAvailable = Boolean(token && user) && ['analyst', 'manager', 'security_team', 'admin'].includes(normalizeRole(user?.role)) && !authLoading;
 
   useEffect(() => { const saved = loadChatHistory(historyKey); const next = saved.length ? saved : [createChatSession()]; setSessions(next); setActiveId(next[0].id); }, [historyKey]);
   useEffect(() => { saveChatHistory(historyKey, sessions); }, [historyKey, sessions]);
   useEffect(() => { if (activeSession) setMode(activeSession.mode); }, [activeSession?.id]);
-  useEffect(() => { if (token) void refreshHealth(); }, [token]);
+  useEffect(() => { if (authorizationAvailable) void refreshHealth(); }, [authorizationAvailable, token]);
   useEffect(() => () => { if (streamFlushTimerRef.current) clearTimeout(streamFlushTimerRef.current); }, []);
 
   async function refreshHealth() {
-    if (!token || healthLoading) return;
+    if (!authorizationAvailable || !token || healthLoading) return;
     setHealthLoading(true);
     try { setHealth(await api.localAiHealth(token)); }
     catch { setHealth({ provider: 'configured', model: 'Configured primary model', context_window: 'Provider-defined', deployment: 'Local', available: false, status: 'unavailable' }); }
@@ -691,7 +692,7 @@ function Composer({ value, setValue, onSubmit, onStop, loading, disabled, authLo
             rows={1}
             maxLength={MAX_INPUT}
             disabled={disabled || authLoading}
-            placeholder={disabled ? (authLoading ? 'Authenticating…' : 'Please log in to chat') : `Ask the AI assistant… (${mode.emoji} ${mode.label})`}
+            placeholder={disabled ? (authLoading ? 'Authenticating…' : 'Chat requires analyst access or higher') : `Ask the AI assistant… (${mode.emoji} ${mode.label})`}
             className="w-full resize-none bg-transparent text-[13.5px] text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:text-gray-500 outline-none disabled:opacity-50"
           />
           <div className="mt-1 flex items-center justify-between">

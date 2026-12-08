@@ -8,14 +8,14 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import String, cast, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from database.models import User, ScanProfile, AuditLog, IntegrationSetting
+from database.models import AuthSession, Project, User, ScanProfile, AuditLog, IntegrationSetting
 from integrations.telegram import EVENT_CATEGORIES, FINDING_SEVERITIES, activity_message, decrypt_token, encrypt_token, send_message, telegram_request
 from integrations.email import send_email
-from auth import require_admin, require_manager, User as UserModel
+from auth import has_global_project_access, project_access_clause, require_admin, require_manager, User as UserModel
 from api.schemas import UserResponse, AuditLogResponse
 from scans.tools import SCANNER_TOOL_CATALOG
 
@@ -80,6 +80,7 @@ class UserProfileUpdate(BaseModel):
     full_name: str | None = None
     role: str
     is_active: bool
+    is_verified: bool | None = None
 
 
 def merge_settings(saved: dict[str, Any] | None) -> dict[str, Any]:
@@ -112,7 +113,7 @@ async def update_user_role(
     if role not in valid_roles:
         raise HTTPException(status_code=400, detail=f"Invalid role. Must be one of: {valid_roles}")
 
-    result = await db.execute(select(UserModel).where(UserModel.id == user_id))
+    result = await db.execute(select(UserModel).where(UserModel.id == user_id).with_for_update())
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -143,11 +144,11 @@ async def update_user_profile(
     if len(payload.username.strip()) < 3:
         raise HTTPException(status_code=400, detail="Username must be at least 3 characters")
 
-    result = await db.execute(select(UserModel).where(UserModel.id == user_id))
+    result = await db.execute(select(UserModel).where(UserModel.id == user_id).with_for_update())
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if user.id == admin.id and (not payload.is_active or payload.role != "admin"):
+    if user.id == admin.id and (not payload.is_active or payload.role != "admin" or payload.is_verified is False):
         raise HTTPException(status_code=400, detail="You cannot disable or demote your own administrator account")
 
     duplicate = await db.execute(
@@ -165,12 +166,17 @@ async def update_user_profile(
         "full_name": user.full_name,
         "role": user.role,
         "is_active": user.is_active,
+        "is_verified": user.is_verified,
     }
     user.email = payload.email.strip()
     user.username = payload.username.strip()
     user.full_name = payload.full_name.strip() if payload.full_name else None
     user.role = payload.role
     user.is_active = payload.is_active
+    if payload.is_verified is not None:
+        user.is_verified = payload.is_verified
+    if not user.is_active or not user.is_verified:
+        await db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
 
     db.add(AuditLog(
         actor_id=admin.id,
@@ -182,6 +188,7 @@ async def update_user_profile(
             "full_name": user.full_name,
             "role": user.role,
             "is_active": user.is_active,
+            "is_verified": user.is_verified,
         }},
     ))
     await db.commit()
@@ -509,6 +516,9 @@ async def search_audit_logs(
 ):
     """Search and paginate platform audit events without loading the full history."""
     filters = []
+    scope = []
+    if not has_global_project_access(current_user):
+        scope.append(AuditLog.project_id.in_(select(Project.id).where(project_access_clause(current_user))))
     if search and search.strip():
         needle = search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{needle}%"
@@ -529,9 +539,8 @@ async def search_audit_logs(
 
     base = select(AuditLog, UserModel).outerjoin(UserModel, UserModel.id == AuditLog.actor_id)
     count_query = select(func.count(AuditLog.id)).select_from(AuditLog).outerjoin(UserModel, UserModel.id == AuditLog.actor_id)
-    if filters:
-        base = base.where(*filters)
-        count_query = count_query.where(*filters)
+    base = base.where(*scope, *filters)
+    count_query = count_query.where(*scope, *filters)
 
     total = int((await db.execute(count_query)).scalar_one())
     order = AuditLog.created_at.asc() if sort == "asc" else AuditLog.created_at.desc()
@@ -539,7 +548,7 @@ async def search_audit_logs(
         base.order_by(order, AuditLog.id.desc()).offset((page - 1) * page_size).limit(page_size)
     )).all()
     event_types = (await db.execute(
-        select(AuditLog.event_type).distinct().order_by(AuditLog.event_type)
+        select(AuditLog.event_type).where(*scope).distinct().order_by(AuditLog.event_type)
     )).scalars().all()
 
     return {
