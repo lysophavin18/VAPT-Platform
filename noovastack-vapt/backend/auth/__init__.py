@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import settings
 from database import get_db
-from database.models import User
+from database.models import AuthSession, User
 
 import bcrypt
 
@@ -58,14 +58,17 @@ async def get_current_user(
         if user_id is None:
             return None
         user_uuid = uuid.UUID(user_id)
-    except (JWTError, ValueError, TypeError):
+        session_id = uuid.UUID(payload["sid"])
+    except (JWTError, ValueError, TypeError, KeyError, AttributeError):
         return None
 
-    result = await db.execute(select(User).where(User.id == user_uuid))
-    user = result.scalar_one_or_none()
-    if user is None or not user.is_active:
-        return None
-    return user
+    result = await db.execute(
+        select(User).join(AuthSession, AuthSession.user_id == User.id).where(
+            User.id == user_uuid, User.is_active.is_(True), User.is_verified.is_(True),
+            AuthSession.id == session_id, AuthSession.expires_at > datetime.utcnow(),
+        )
+    )
+    return result.scalar_one_or_none()
 
 
 async def require_user(current_user: Optional[User] = Depends(get_current_user)) -> User:

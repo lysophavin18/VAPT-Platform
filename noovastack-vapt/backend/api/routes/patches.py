@@ -126,7 +126,8 @@ async def _create_from_finding(db: AsyncSession, finding: Finding, project_id, u
         remediation=finding.remediation or finding.ai_remediation,
         requested_by=user.id,
     )
-    finding.status = "patch_planned"
+    if finding.status in {"confirmed", "partially_fixed", "not_fixed"}:
+        finding.status = "patch_planned"
     db.add(item); await db.flush()
     db.add(AuditLog(project_id=project_id, scan_id=finding.scan_id, actor_id=user.id, event_type="patch", action="patch_created_from_finding", details={"patch_id": str(item.id), "finding_id": str(finding.id), "title": item.title, "priority": priority, "cve_id": item.cve_id}))
     return item, True
@@ -241,6 +242,16 @@ async def transition_patch(patch_id: str, payload: PatchTransition, db: AsyncSes
     evidence = payload.deployment_evidence or item.deployment_evidence or {}
     if target == "verification" and not evidence:
         raise HTTPException(status_code=400, detail="Deployment evidence is required before verification")
+    if target == "completed":
+        implemented = await db.scalar(select(AuditLog.id).where(
+            AuditLog.project_id == item.project_id, AuditLog.actor_id == current_user.id,
+            AuditLog.event_type == "patch", AuditLog.action.in_(["patch_deploying", "patch_verification"]),
+            AuditLog.details["patch_id"].as_string() == str(item.id),
+        ).limit(1))
+        if current_user.id in {item.requested_by, item.owner_id} or implemented is not None:
+            raise HTTPException(status_code=403, detail="An independent reviewer must complete patch verification")
+        if not evidence or not (payload.verification_notes or item.verification_notes or "").strip():
+            raise HTTPException(status_code=400, detail="Deployment evidence and verification notes are required")
     if target in {"rejected", "failed", "blocked", "rollback_required"} and not (payload.reason or "").strip():
         raise HTTPException(status_code=400, detail="A reason is required for this transition")
     previous = item.status

@@ -6,6 +6,8 @@ Last verified against the source code: **2026-10-21**.
 
 ## Start here
 
+Planning the first internal release? Start with the [Internal Production Launch Plan](INTERNAL_PRODUCTION_LAUNCH.md), then use the [Release and Recovery Lifecycle](RELEASE_AND_RECOVERY_LIFECYCLE.md) for deployments and the [Vulnerability Lifecycle](VULNERABILITY_LIFECYCLE.md) for day-to-day security work.
+
 | Audience | Document | Purpose |
 | --- | --- | --- |
 | Security user, developer, viewer | [User Guide](USER_GUIDE.md) | Use projects, assets, scans, findings, reports, and dashboards |

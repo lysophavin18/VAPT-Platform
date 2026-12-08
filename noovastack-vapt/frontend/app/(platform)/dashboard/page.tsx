@@ -4,15 +4,15 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, ClipboardCheck, FileText, FolderKanban, PartyPopper, Radar, ShieldCheck, Siren, Smile } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronUp, ClipboardCheck, FileText, FolderKanban, Radar, ShieldCheck, Siren, Timer } from 'lucide-react';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { api } from '@/lib/api-client';
-import { BRAND } from '@/lib/branding';
 import { useAuth } from '@/hooks/use-auth';
 import { useProjects } from '@/hooks/use-projects';
 import { useApprovals } from '@/hooks/use-approvals';
+import { useMitigationMetrics } from '@/hooks/use-mitigations';
 import { canApprove } from '@/lib/permissions';
 import {
   ActiveScanPanel,
@@ -72,7 +72,13 @@ export default function DashboardPage() {
 
   const canReview = canApprove(user?.role);
   const pendingApprovals = useApprovals('pending');
-  const pendingCount = pendingApprovals.data?.length ?? 0;
+  const mitigationMetrics = useMitigationMetrics();
+  const workStats = useQuery({
+    queryKey: ['dashboard-work-stats'],
+    queryFn: () => api.dashboardStats(token),
+    enabled: Boolean(token),
+    refetchInterval: 30_000,
+  });
   const firstName = (user?.full_name || user?.username || '').split(' ')[0];
 
   const projects = useProjects();
@@ -114,11 +120,19 @@ export default function DashboardPage() {
   return (
     <>
       <PageHeader
-        title={`${greeting()}${firstName ? `, ${firstName}` : ''}!`}
-        description="Here's how things are looking across your projects today — scans, findings, and anything waiting on you."
-        actions={<div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-[#DCE3EA] bg-white px-3 py-2 text-sm font-semibold text-[#0B5E9E] shadow-soft dark:border-[#3B4D63] dark:bg-[#121C2B] dark:text-[#8CCCF0]">{BRAND.companyName}</span><Link href="/scans/new"><Button><Siren className="h-4 w-4" /> New Scan</Button></Link></div>}
+        title="Security dashboard"
+        description={firstName ? `${greeting()}, ${firstName}. Here’s what needs your attention.` : 'Track the security work that needs your attention.'}
+        actions={<Link href="/scans/new"><Button><Siren className="h-4 w-4" /> New Scan</Button></Link>}
       />
-      <WelcomeAttentionCard canReview={canReview} pendingCount={pendingCount} isLoading={pendingApprovals.isLoading} />
+      <section aria-labelledby="priority-work" className="mb-6 rounded-2xl bg-gradient-to-br from-[#0B253D] to-[#123E60] p-4 text-white shadow-soft sm:p-6">
+        <h2 id="priority-work" className="text-xl font-semibold">Priority work</h2>
+        <p className="mt-1 text-sm text-blue-100">Current queues across your accessible projects</p>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          <PriorityCard title="Open critical findings" href="/findings?severity=critical&status=open" icon={Siren} accent="text-rose-300" count={workStats.data ? workStats.data.findings_by_severity.critical ?? 0 : undefined} error={workStats.isError} />
+          <PriorityCard title="Overdue mitigations" href="/mitigations?sla_state=overdue" icon={Timer} accent="text-amber-300" count={mitigationMetrics.data?.overdue} error={mitigationMetrics.isError} />
+          <PriorityCard title={canReview ? 'Pending approvals' : 'Your pending approvals'} href="/approvals" icon={ClipboardCheck} accent="text-sky-300" count={pendingApprovals.data?.filter((approval) => approval.status === 'pending').length} error={pendingApprovals.isError} />
+        </div>
+      </section>
 
       <SimpleOverview
         score={metrics.data?.security_score ?? 0}
@@ -244,65 +258,25 @@ function greeting() {
   return 'Good evening';
 }
 
-function WelcomeAttentionCard({ canReview, pendingCount, isLoading }: { canReview: boolean; pendingCount: number; isLoading: boolean }) {
-  if (isLoading) return null;
-
-  if (canReview) {
-    return (
-      <Card className="mb-6 flex flex-wrap items-center justify-between gap-4 border-blue-100 bg-gradient-to-r from-[#EAF2FF] to-white p-5 dark:border-[#2A394D] dark:from-[#101927] dark:to-[#121C2B]">
-        <div className="flex items-center gap-4">
-          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#155EEF] text-white">
-            <ClipboardCheck className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="font-semibold text-[#0B1F3A] dark:text-[#F1F5F9]">
-              {pendingCount > 0
-                ? `${pendingCount} scan${pendingCount === 1 ? ' is' : 's are'} waiting on your review`
-                : "You're all caught up — nothing needs your approval right now."}
-            </p>
-            <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">
-              {pendingCount > 0 ? 'A quick approve or reject keeps everyone moving.' : 'Nice work! New requests will show up here as they come in.'}
-            </p>
-          </div>
-        </div>
-        {pendingCount > 0 ? (
-          <Link href="/approvals"><Button>Review approvals</Button></Link>
-        ) : (
-          <PartyPopper className="h-6 w-6 shrink-0 text-[#155EEF]" />
-        )}
-      </Card>
-    );
-  }
-
-  if (pendingCount > 0) {
-    return (
-      <Card className="mb-6 flex items-center gap-4 border-amber-100 bg-amber-50 p-5 dark:border-[#4A3B1F] dark:bg-[#241C0F]">
-        <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700 dark:bg-[#3A2E15] dark:text-amber-300">
-          <ClipboardCheck className="h-6 w-6" />
-        </div>
-        <div>
-          <p className="font-semibold text-[#0B1F3A] dark:text-[#F1F5F9]">
-            {pendingCount} of your scan{pendingCount === 1 ? '' : 's'} {pendingCount === 1 ? 'is' : 'are'} waiting on Security Team approval
-          </p>
-          <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">No action needed from you — we'll let you know as soon as there's a decision.</p>
-        </div>
-      </Card>
-    );
-  }
-
+function PriorityCard({ title, href, icon: Icon, accent, count, error }: {
+  title: string;
+  href: string;
+  icon: typeof ShieldCheck;
+  accent: string;
+  count?: number;
+  error: boolean;
+}) {
   return (
-    <Card className="mb-6 flex items-center gap-4 p-5">
-      <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-[#123024] dark:text-emerald-300">
-        <Smile className="h-6 w-6" />
+    <Link href={href} className="group flex min-w-0 flex-col rounded-xl border border-white/20 bg-white/5 p-4 transition-colors hover:border-sky-300/60 hover:bg-white/10">
+      <div className="flex items-center justify-between gap-2">
+        <Icon className={`h-5 w-5 ${accent}`} aria-hidden="true" />
+        <ArrowUpRight className="h-4 w-4 text-blue-200 motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:translate-x-0.5" aria-hidden="true" />
       </div>
-      <div>
-        <p className="font-semibold text-[#0B1F3A] dark:text-[#F1F5F9]">Nothing needs your attention right now.</p>
-        <p className="mt-1 text-sm text-slate-600 dark:text-[#94A3B8]">Ready when you are — start a new scan or check in on your projects below.</p>
-      </div>
-    </Card>
+      <span className="mt-3 font-medium">{title}</span>
+      <span className="mt-1 text-2xl font-semibold tabular-nums" aria-busy={!error && count === undefined}>{error ? <span className="text-sm font-medium text-blue-100">Unavailable</span> : count ?? <span aria-label="Loading">—</span>}</span>
+    </Link>
   );
 }
-
 const severityMeta = [
   { key: 'critical', label: 'Critical', classes: 'bg-red-50 text-[#DC2626] border-red-200 dark:bg-[rgba(239,68,68,0.14)] dark:text-[#F87171] dark:border-transparent' },
   { key: 'high', label: 'High', classes: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-[rgba(249,115,22,0.14)] dark:text-[#FB923C] dark:border-transparent' },

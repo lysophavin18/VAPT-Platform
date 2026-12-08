@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Clock3, Download, Plus, RefreshCw, Search, ShieldCheck, Wrench, X } from 'lucide-react';
 import { PageHeader } from '@/components/layout/page-header';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -17,9 +18,19 @@ const statuses = ['draft','pending_approval','approved','scheduled','in_progress
 const formatDate = (value?: string | null) => value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value)) : 'Not set';
 
 export default function MitigationsPage() {
+  return <Suspense fallback={<p role="status">Loading mitigations…</p>}><MitigationsRoute /></Suspense>;
+}
+
+function MitigationsRoute() {
+  const sla = useSearchParams().get('sla_state') ?? '';
+  const initialSla = ['overdue', 'due_soon'].includes(sla) ? sla : '';
+  return <MitigationsContent key={initialSla} initialSla={initialSla} />;
+}
+
+function MitigationsContent({ initialSla }: { initialSla: string }) {
   const { token, user } = useAuth(); const projects = useProjects();
   const [search, setSearch] = useState(''); const [project, setProject] = useState(''); const [severity, setSeverity] = useState('');
-  const [status, setStatus] = useState(''); const [type, setType] = useState(''); const [sla, setSla] = useState(''); const [page, setPage] = useState(1);
+  const [status, setStatus] = useState(''); const [type, setType] = useState(''); const [sla, setSla] = useState(initialSla); const [page, setPage] = useState(1);
   const query = useMemo(() => { const q = new URLSearchParams({ page: String(page), page_size: '25' }); if (search) q.set('search', search); if (project) q.set('project_id', project); if (severity) q.set('severity', severity); if (status) q.set('status', status); if (type) q.set('mitigation_type', type); if (sla) q.set('sla_state', sla); return `?${q}`; }, [page, project, search, severity, sla, status, type]);
   const plans = useMitigations(query); const metrics = useMitigationMetrics(); const canCreate = user?.role !== 'viewer';
   const clear = () => { setSearch(''); setProject(''); setSeverity(''); setStatus(''); setType(''); setSla(''); setPage(1); };
@@ -53,7 +64,7 @@ export default function MitigationsPage() {
           <Select value={severity} onChange={e => setSeverity(e.target.value)}><option value="">All severities</option>{['critical','high','medium','low'].map(x => <option key={x}>{x}</option>)}</Select>
           <Select value={status} onChange={e => setStatus(e.target.value)}><option value="">All statuses</option>{statuses.map(x => <option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}</Select>
           <Select value={type} onChange={e => setType(e.target.value)}><option value="">All types</option>{['temporary','permanent','compensating'].map(x => <option key={x}>{x}</option>)}</Select>
-          <div className="flex gap-2"><Select value={sla} onChange={e => setSla(e.target.value)}><option value="">All SLA states</option><option value="on_track">On track</option><option value="due_soon">Due soon</option><option value="overdue">Overdue</option></Select><Button variant="outline" onClick={clear}><X className="h-4 w-4" /></Button></div>
+          <div className="flex gap-2"><Select aria-label="Mitigation SLA state" value={sla} onChange={e => { setSla(e.target.value); setPage(1); }}><option value="">All SLA states</option><option value="on_track">On track</option><option value="due_soon">Due soon</option><option value="overdue">Overdue</option></Select><Button variant="outline" onClick={clear}><X className="h-4 w-4" /></Button></div>
         </div>
         {plans.isError ? <State title="Unable to load mitigations" text={plans.error instanceof Error ? plans.error.message : 'Try refreshing the page.'} /> : plans.isLoading ? <State title="Loading mitigation queue" text="Retrieving current workflow and SLA data…" /> : !plans.data?.items.length ? <State title="No mitigation plans found" text="Create a plan from a confirmed finding or adjust the filters." /> : <div className="mt-5 overflow-x-auto"><table className="min-w-[1450px] text-left text-sm"><thead className="text-slate-500"><tr><th className="py-2">Mitigation ID</th><th>Finding</th><th>Project</th><th>Asset</th><th>Severity</th><th>Type / Strategy</th><th>Owner</th><th>Status</th><th>SLA Deadline</th><th>Verification</th><th>Actions</th></tr></thead><tbody>{plans.data.items.map(row => <tr key={row.id} className="border-t border-slate-100 align-top dark:border-[#253348]"><td className="py-3 pr-4"><Link href={`/mitigations/${row.id}`} className="font-semibold text-[#155EEF] hover:underline">{row.mitigation_id}</Link><p className="mt-1 max-w-52 text-xs text-slate-500">{row.title}</p></td><td className="max-w-64 pr-4">{row.finding_id ? <Link className="font-medium hover:underline" href={`/findings/${row.finding_id}`}>{row.finding_title}</Link> : 'Not linked'}</td><td className="pr-4">{row.project_name}</td><td className="max-w-52 pr-4">{row.assets.map(x => x.name).join(', ') || 'Project-wide'}</td><td className="pr-4"><SeverityBadge value={row.severity} /></td><td className="pr-4 capitalize">{row.mitigation_type}<p className="text-xs text-slate-500">{row.strategy.replaceAll('_',' ')}</p></td><td className="pr-4">{row.owner?.name || 'Unassigned'}</td><td className="pr-4"><StatusBadge value={row.status} />{row.blocked ? <p className="mt-1 text-xs text-amber-600">Blocked</p> : null}</td><td className="pr-4"><span className={row.overdue ? 'font-semibold text-red-600' : ''}>{formatDate(row.sla_deadline)}</span><p className="text-xs capitalize text-slate-500">{row.sla_state.replaceAll('_',' ')}</p></td><td className="pr-4"><StatusBadge value={row.verification_outcome || 'not requested'} /></td><td><Link href={`/mitigations/${row.id}`}><Button variant="outline">View Details</Button></Link></td></tr>)}</tbody></table></div>}
         {(plans.data?.total_pages ?? 0) > 1 ? <div className="mt-5 flex items-center justify-end gap-3"><Button variant="outline" disabled={page <= 1} onClick={() => setPage(x => x - 1)}>Previous</Button><span className="text-sm">Page {page} of {plans.data?.total_pages}</span><Button variant="outline" disabled={page >= (plans.data?.total_pages ?? 1)} onClick={() => setPage(x => x + 1)}>Next</Button></div> : null}

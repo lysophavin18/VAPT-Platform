@@ -37,6 +37,15 @@ class User(Base):
     ai_tool_requests = relationship("AIToolRequest", back_populates="requested_by_rel")
 
 
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    refresh_id = Column(UUID(as_uuid=True), nullable=False, default=uuid.uuid4)
+    expires_at = Column(DateTime, nullable=False, index=True)
+
+
 class Project(Base):
     __tablename__ = "projects"
 

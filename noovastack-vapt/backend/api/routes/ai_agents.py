@@ -20,13 +20,14 @@ from uuid import uuid4
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from api.schemas import AIAgentRunRequest, AIAgentRunResponse
-from auth import get_engagement_or_404, get_finding_or_404, get_project_or_404, require_user, User
+from auth import get_engagement_or_404, get_finding_or_404, get_project_or_404, require_admin, require_analyst, require_user, User
+from api.ai_capacity import ai_chat_slot, reserve_ai_request
 from config import settings
 from database import get_db
 from database.models import (
@@ -151,7 +152,7 @@ class AgentCreateRequest(BaseModel):
 
 
 class LocalAIRequest(BaseModel):
-    prompt: str
+    prompt: str = Field(min_length=1, max_length=16000)
     mode: str = "General"
     model: str | None = None
     conversation_id: str | None = None
@@ -204,7 +205,7 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db), current_user:
 
 
 @router.post("/runs/{run_id}/stop")
-async def stop_run(run_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)):
+async def stop_run(run_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_analyst)):
     run = await _get_accessible_run(db, run_id, current_user)
     if run.status in ("stopped", "completed", "failed"):
         raise HTTPException(status_code=400, detail=f"Run is already {run.status}")
@@ -281,22 +282,17 @@ async def run_agent(
 
 
 @router.get("/local-model/health")
-async def local_model_health(current_user: User = Depends(require_user)):
+async def local_model_health(current_user: User = Depends(require_analyst)):
+    await reserve_ai_request(current_user.id, "health", per_user=12, global_limit=120)
     return await check_local_model()
 
 
 @router.post("/local-chat")
-async def local_chat(request: LocalAIRequest, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)):
+async def local_chat(request: LocalAIRequest, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_analyst)):
     # The server is authoritative for model routing. Older browser bundles may
     # still submit the previously configured model after an administrator
     # changes providers; ignore that stale hint instead of breaking chat.
     model = PRIMARY_AI_MODEL
-
-    health = await check_local_model()
-    if not health["available"]:
-        if health["status"] == "provider_unreachable":
-            raise HTTPException(status_code=503, detail=f"Cannot connect to the local AI provider at {settings.AI_BASE_URL}")
-        raise HTTPException(status_code=503, detail=f"Required local model is missing: {PRIMARY_AI_MODEL}")
 
     context_lines: list[str] = []
     if request.project_id:
@@ -380,18 +376,20 @@ async def local_chat(request: LocalAIRequest, db: AsyncSession = Depends(get_db)
         ],
     }
 
+    await reserve_ai_request(current_user.id, "chat", per_user=6, global_limit=30)
+
     async def stream_tokens():
         # Flush response headers immediately and keep the connection active while
         # a large model is still preparing its first token. Cloudflare closes an
         # otherwise idle origin response before the provider timeout is reached.
         yield ": connected\n\n"
         last_client_event = asyncio.get_running_loop().time()
+        pending_line: asyncio.Task[str] | None = None
         try:
-            async with httpx.AsyncClient(timeout=float(settings.AI_TIMEOUT_SECONDS), trust_env=False) as client:
+            async with ai_chat_slot(settings.AI_TIMEOUT_SECONDS), asyncio.timeout(settings.AI_TIMEOUT_SECONDS), httpx.AsyncClient(timeout=float(settings.AI_TIMEOUT_SECONDS), trust_env=False) as client:
                 async with client.stream("POST", f"{settings.AI_BASE_URL.rstrip('/')}/chat/completions", headers=ai_headers(), json=payload) as response:
                     response.raise_for_status()
                     lines = response.aiter_lines().__aiter__()
-                    pending_line: asyncio.Task[str] | None = None
                     while True:
                         if pending_line is None:
                             pending_line = asyncio.create_task(lines.__anext__())
@@ -429,8 +427,13 @@ async def local_chat(request: LocalAIRequest, db: AsyncSession = Depends(get_db)
                         if token:
                             yield f"data: {json.dumps({'type': 'token', 'token': token})}\n\n"
                             last_client_event = asyncio.get_running_loop().time()
-        except httpx.HTTPError as exc:
-            yield f"data: {json.dumps({'type': 'error', 'error': f'Local AI endpoint failed: {exc}'})}\n\n"
+        except HTTPException as exc:
+            yield f"data: {json.dumps({'type': 'error', 'error': exc.detail})}\n\n"
+        except (httpx.HTTPError, TimeoutError):
+            yield f"data: {json.dumps({'type': 'error', 'error': 'The AI provider could not complete the request.'})}\n\n"
+        finally:
+            if pending_line is not None:
+                pending_line.cancel()
         yield f"data: {json.dumps({'type': 'done', 'conversation_id': request.conversation_id or f'chat-{uuid4().hex[:8]}', 'message_id': f'msg-{uuid4().hex[:8]}', 'mode': mode_key, 'model': {'provider': AI_PROVIDER_NAME, 'name': model}, 'created_at': datetime.utcnow().isoformat()})}\n\n"
 
     return StreamingResponse(
@@ -773,28 +776,28 @@ async def create_agent(data: AgentCreateRequest, db: AsyncSession = Depends(get_
 
 
 @router.post("/{agent_id}/pause")
-async def pause_agent(agent_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)):
+async def pause_agent(agent_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
     return await set_agent_status(agent_id, "Paused", db, current_user, "pause_agent")
 
 
 @router.post("/{agent_id}/resume")
-async def resume_agent(agent_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)):
+async def resume_agent(agent_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
     return await set_agent_status(agent_id, "Running", db, current_user, "resume_agent")
 
 
 @router.post("/{agent_id}/stop")
-async def stop_agent(agent_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)):
+async def stop_agent(agent_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
     stopped = await _stop_active_runs(db, current_user, agent_id=agent_id)
     return {"id": agent_id, "status": "Idle", "stopped_runs": stopped}
 
 
 @router.post("/{agent_id}/isolate")
-async def isolate_agent(agent_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)):
+async def isolate_agent(agent_id: str, db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
     return await set_agent_status(agent_id, "Isolated", db, current_user, "isolate_agent")
 
 
 @router.post("/actions/pause-all")
-async def pause_all(db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)):
+async def pause_all(db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
     for agent in AGENTS:
         if agent["status"] == "Running":
             agent["status"] = "Paused"
@@ -803,7 +806,7 @@ async def pause_all(db: AsyncSession = Depends(get_db), current_user: User = Dep
 
 
 @router.post("/actions/stop-all")
-async def stop_all(db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)):
+async def stop_all(db: AsyncSession = Depends(get_db), current_user: User = Depends(require_admin)):
     stopped = await _stop_active_runs(db, current_user)
     return {"status": "Stopped", "stopped_runs": stopped}
 
@@ -946,7 +949,10 @@ async def _revoke_run(db: AsyncSession, run: AIAgentRun, current_user: User, act
 
 
 async def _stop_active_runs(db: AsyncSession, current_user: User, agent_id: str | None = None) -> int:
-    query = select(AIAgentRun).where(AIAgentRun.status.in_(["queued", "running", "planning", "awaiting_approval"]))
+    query = (
+        select(AIAgentRun).options(selectinload(AIAgentRun.agent))
+        .where(AIAgentRun.status.in_(["queued", "running", "planning", "awaiting_approval"]))
+    )
     if agent_id:
         agent = (
             await db.execute(select(AIAgent).where(AIAgent.slug == agent_id))

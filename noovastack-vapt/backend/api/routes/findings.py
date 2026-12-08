@@ -6,11 +6,68 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from database.models import Finding, FindingComment, AuditLog, Project, Scan
-from auth import get_finding_or_404, get_project_or_404, get_scan_or_404, project_access_clause, require_user, User
+from database.models import Finding, FindingComment, AuditLog, MitigationPlan, PatchRecord, Project, Scan
+from auth import get_finding_or_404, get_project_or_404, get_scan_or_404, project_access_clause, require_analyst, require_manager, require_user, User
 from api.schemas import FindingCommentCreate, FindingCommentResponse, FindingResponse, FindingStatusUpdate
 
 router = APIRouter()
+
+RETEST_OUTCOMES = {"fixed", "partially_fixed", "not_fixed", "cannot_verify"}
+REVIEWABLE = {"open", "flagged", "candidate", "confirmed", "verified"}
+FINDING_TRANSITIONS = {
+    "confirmed": REVIEWABLE,
+    "rejected": REVIEWABLE,
+    "false_positive": REVIEWABLE,
+    "patch_planned": {"confirmed", "partially_fixed", "not_fixed"},
+    "remediation_in_progress": {"confirmed", "patch_planned", "partially_fixed", "not_fixed"},
+    "ready_for_retest": {"confirmed", "patch_planned", "remediation_in_progress", "partially_fixed", "not_fixed", "cannot_verify"},
+    "retesting": {"ready_for_retest"},
+    "risk_accepted": {"confirmed", "partially_fixed", "not_fixed", "cannot_verify"},
+    **{outcome: {"retesting"} for outcome in RETEST_OUTCOMES},
+}
+
+
+async def _transition_finding(db, finding_id, user, target, action):
+    review = target not in {"patch_planned", "remediation_in_progress", "ready_for_retest", "retesting"}
+    await (require_manager if review else require_analyst)(user)
+    accessible = await get_finding_or_404(db, finding_id, user)
+    finding = (await db.execute(
+        select(Finding).where(Finding.id == accessible.id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if finding is None:
+        raise HTTPException(status_code=404, detail="Finding not found")
+    if review:
+        scan_requester = await db.scalar(select(Scan.requested_by).where(Scan.id == finding.scan_id))
+        patch_implementer = await db.scalar(select(PatchRecord.id).where(
+            PatchRecord.finding_id == finding.id,
+            (PatchRecord.requested_by == user.id) | (PatchRecord.owner_id == user.id),
+        ).limit(1))
+        mitigation_implementer = await db.scalar(select(MitigationPlan.id).where(
+            MitigationPlan.finding_id == finding.id, MitigationPlan.owner_id == user.id,
+        ).limit(1))
+        recorded_implementation = await db.scalar(select(AuditLog.id).where(
+            AuditLog.scan_id == finding.scan_id, AuditLog.actor_id == user.id,
+            AuditLog.event_type == "finding",
+            AuditLog.details["finding_id"].as_string() == str(finding.id),
+            AuditLog.details["new_status"].as_string().in_(["patch_planned", "remediation_in_progress", "ready_for_retest"]),
+        ).limit(1))
+        if any((
+            scan_requester == user.id, patch_implementer is not None,
+            mitigation_implementer is not None, recorded_implementation is not None,
+        )):
+            raise HTTPException(status_code=403, detail="An independent reviewer is required")
+    if finding.status not in FINDING_TRANSITIONS[target]:
+        raise HTTPException(status_code=409, detail=f"Cannot move finding from {finding.status} to {target}")
+    previous = finding.status
+    finding.status = target
+    if target in {"confirmed", "fixed"}:
+        finding.integrity_status = "verified"
+    elif target in {"rejected", "false_positive"}:
+        finding.integrity_status = "rejected"
+    await _add_finding_audit(db, finding, user, action, previous)
+    await db.commit()
+    await db.refresh(finding)
+    return finding
 
 
 async def _add_finding_audit(
@@ -85,14 +142,7 @@ async def verify_finding(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_user),
 ):
-    finding = await get_finding_or_404(db, finding_id, current_user)
-    previous = finding.status
-    finding.integrity_status = "verified"
-    finding.status = "confirmed"
-    await _add_finding_audit(db, finding, current_user, "finding_verified", previous)
-    await db.commit()
-    await db.refresh(finding)
-    return finding
+    return await _transition_finding(db, finding_id, current_user, "confirmed", "finding_verified")
 
 
 @router.post("/{finding_id}/status", response_model=FindingResponse)
@@ -102,15 +152,7 @@ async def update_finding_status(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_user),
 ):
-    finding = await get_finding_or_404(db, finding_id, current_user)
-    previous = finding.status
-    finding.status = data.status
-    if data.status == "fixed":
-        finding.integrity_status = "verified"
-    await _add_finding_audit(db, finding, current_user, "finding_status_updated", previous)
-    await db.commit()
-    await db.refresh(finding)
-    return finding
+    return await _transition_finding(db, finding_id, current_user, data.status, "finding_status_updated")
 
 
 @router.post("/{finding_id}/reject", response_model=FindingResponse)
@@ -119,13 +161,7 @@ async def reject_finding(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_user),
 ):
-    finding = await get_finding_or_404(db, finding_id, current_user)
-    previous = finding.status
-    finding.status = "rejected"
-    await _add_finding_audit(db, finding, current_user, "finding_rejected", previous)
-    await db.commit()
-    await db.refresh(finding)
-    return finding
+    return await _transition_finding(db, finding_id, current_user, "rejected", "finding_rejected")
 
 
 @router.post("/{finding_id}/mark-false-positive", response_model=FindingResponse)
@@ -134,13 +170,7 @@ async def mark_false_positive(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_user),
 ):
-    finding = await get_finding_or_404(db, finding_id, current_user)
-    previous = finding.status
-    finding.status = "false_positive"
-    await _add_finding_audit(db, finding, current_user, "finding_marked_false_positive", previous)
-    await db.commit()
-    await db.refresh(finding)
-    return finding
+    return await _transition_finding(db, finding_id, current_user, "false_positive", "finding_marked_false_positive")
 
 
 @router.get("/{finding_id}/comments", response_model=list[FindingCommentResponse])
