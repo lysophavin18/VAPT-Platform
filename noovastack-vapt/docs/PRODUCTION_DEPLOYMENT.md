@@ -4,6 +4,8 @@
 
 The included Docker Compose stack is a local/lab baseline. A production deployment should use managed infrastructure or an orchestrator with immutable images, secret injection, health checks, resource limits, network policies, rolling releases, and durable storage.
 
+Use [Installation and Capacity Planning](INSTALLATION_AND_SIZING.md) to estimate compute, worker slots, and storage before selecting a production topology.
+
 Do not expose the current Compose stack directly to the internet.
 
 ## Recommended hybrid architecture

@@ -58,11 +58,14 @@ Use a unique generated password. Supplying `INITIAL_ADMIN_PASSWORD` again rotate
 
 ## Quick Start
 
+On a Linux host with Docker Engine, Docker Compose, OpenSSL, and curl, run:
+
 ```bash
 cd noovastack-vapt
-cp .env.example .env
-docker compose up -d --build
+./install.sh
 ```
+
+The installer generates first-run credentials in `.env` and makes the application available at `http://localhost:8082`. See [Installation and Capacity Planning](docs/INSTALLATION_AND_SIZING.md) for manual setup and production deployment requirements.
 
 Check service status:
 
