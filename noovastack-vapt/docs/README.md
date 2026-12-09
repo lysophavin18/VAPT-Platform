@@ -2,7 +2,7 @@
 
 NoovaStack VAPT helps security teams manage authorized assessments from scoping and asset approval through findings, remediation, retesting, and reporting.
 
-Last reviewed against the source code on **2026-12-08**.
+Last reviewed against the source code on **2026-12-09**.
 
 ## Start here
 
@@ -18,6 +18,15 @@ Last reviewed against the source code on **2026-12-08**.
 | Plan the first internal deployment | [Internal Production Launch Plan](INTERNAL_PRODUCTION_LAUNCH.md) and [Production Deployment Guide](PRODUCTION_DEPLOYMENT.md) |
 | Promote a release, roll back, or rehearse a restore | [Release and Recovery Lifecycle](RELEASE_AND_RECOVERY_LIFECYCLE.md) |
 | Monitor services and diagnose failures | [Operations Runbook](OPERATIONS_RUNBOOK.md) and [Troubleshooting](TROUBLESHOOTING.md) |
+
+## Diagrams
+
+- [Lab components and assessment flow](INSTALLATION_AND_SIZING.md#component-architecture)
+- [Production deployment topology](PRODUCTION_DEPLOYMENT.md#recommended-hybrid-architecture)
+- [Sign-in, token rotation, and sign-out](SECURITY_MODEL.md#authentication-model)
+- [Finding review, mitigation, and retest](VULNERABILITY_LIFECYCLE.md#from-finding-to-outcome)
+- [Report data and exports](USER_GUIDE.md#reports)
+- [Release verification and recovery](RELEASE_AND_RECOVERY_LIFECYCLE.md#release-sequence)
 
 ## Current platform workflows
 

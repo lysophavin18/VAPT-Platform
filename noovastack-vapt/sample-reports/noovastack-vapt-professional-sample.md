@@ -1,5 +1,7 @@
 # NoovaStack VAPT Technical Security Assessment Report
 
+> Saved example from an earlier export. See the [User Guide](../docs/USER_GUIDE.md#reports) for current formats and report coverage.
+
 ## Document Control
 - **Document Title:** NoovaStack VAPT Technical Security Assessment Report
 - **Report Number:** NST-VAPT-2026-83E6

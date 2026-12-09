@@ -79,7 +79,7 @@ flowchart TD
     Results --> Report
 ```
 
-Assessment and background jobs compete for worker capacity in the small lab. In split deployments, measure queue wait and peak resource use separately for assessment, reporting, and monitoring workloads. Report generation can use a background queue. Direct export requests use the API. [Vulnerability Lifecycle](VULNERABILITY_LIFECYCLE.md) · [API and Integration Guide](API_INTEGRATION.md)
+Assessment and background jobs compete for worker capacity in the small lab. In split deployments, measure queue wait and peak resource use separately for assessment, reporting, and monitoring workloads. Report exports use the API and stored assessment records. The existing background report request returns status metadata. [Vulnerability Lifecycle](VULNERABILITY_LIFECYCLE.md) · [API and Integration Guide](API_INTEGRATION.md)
 
 ## Choose a deployment size
 

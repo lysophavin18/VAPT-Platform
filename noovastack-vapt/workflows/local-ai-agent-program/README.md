@@ -1,6 +1,6 @@
 # NoovaStack Local AI Agent Program
 
-This package defines Phase 1 controls for adapting `qwen3.6-coder:35b-32k` inside NoovaStack VAPT without fine-tuning first.
+This directory contains design references, prompts, schemas, and evaluation assets. Use the [User Guide](../../docs/USER_GUIDE.md#generative-ai) for the current assistant workflow and the [Security Model](../../docs/SECURITY_MODEL.md) for the platform’s trust boundaries.
 
 ## Operating Model
 

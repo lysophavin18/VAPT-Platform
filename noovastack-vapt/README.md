@@ -12,6 +12,7 @@ The maintained documentation set is available in [`docs/README.md`](docs/README.
 - [Administrator Guide](docs/ADMIN_GUIDE.md)
 - [Developer Guide](docs/DEVELOPER_GUIDE.md)
 - [API and Integration Guide](docs/API_INTEGRATION.md)
+- [Installation and Capacity Planning](docs/INSTALLATION_AND_SIZING.md)
 - [Production Deployment Guide](docs/PRODUCTION_DEPLOYMENT.md)
 - [Operations Runbook](docs/OPERATIONS_RUNBOOK.md)
 - [Security Model](docs/SECURITY_MODEL.md)
@@ -54,7 +55,7 @@ Initial local administrator:
 | Email | `admin@noovastack.local` |
 | Password | Set through `INITIAL_ADMIN_PASSWORD` before the first startup |
 
-Use a unique generated password. Supplying `INITIAL_ADMIN_PASSWORD` again rotates the seeded administrator password on the next startup; remove it from the environment afterward.
+A changed `INITIAL_ADMIN_PASSWORD` rotates the seeded account on backend startup. The bundled pgAdmin service also requires this setting when Compose loads the lab configuration.
 
 ## Quick Start
 
@@ -210,7 +211,7 @@ Controls include:
 - Engagement expiry checks.
 - Testing-window enforcement.
 - Prohibited action blocking for destructive behavior.
-- Approval gates for deep scans, custom scans, white-box mode, and high-risk profiles.
+- Security approval for every scan before dispatch.
 - Emergency stop, pause, cancel, and kill endpoints for running scans.
 - Audit logging for project, engagement, scan, and approval actions.
 
@@ -275,16 +276,9 @@ Recommended safe black-box web scan configuration:
 }
 ```
 
-### 5. Validation and Launch
+### 5. Validation and approval
 
-Validate before launch. Launch only when validation returns `valid: true`.
-
-Example API paths:
-
-```text
-POST /api/scans/{scan_id}/validate
-POST /api/scans/{scan_id}/launch
-```
+The API checks readiness before the request enters the approval queue. An authorized reviewer approves the request, then the API rechecks readiness and dispatches the approved job. See the [assessment workflow diagram](docs/INSTALLATION_AND_SIZING.md#assessment-workflow) and [Administrator Guide](docs/ADMIN_GUIDE.md#scan-approvals).
 
 ### 6. Monitoring
 
@@ -349,21 +343,9 @@ Recommended AI behavior:
 - Draft reports from stored findings and evidence.
 - Avoid raw shell execution and direct scanner invocation.
 
-Prompt example for a safe controlled scan:
+Example assistant request for report review:
 
-```text
-Create and run a safe authorized black-box web assessment for http://192.168.220.209:3000/.
-
-Use the platform workflow only. Do not execute raw shell commands.
-
-Scope is limited to host 192.168.220.209, port 3000, http, and same-host paths only.
-
-Create or reuse the project, engagement, asset, and scan. Use assessment_mode black_box, scan_category website, scan_depth quick, scan_profile_id quick_web_black_box, and safe_only true.
-
-Validate scope and authorization before launching. Launch only if validation.valid is true. Do not perform denial of service, brute force, credential theft, malware, persistence, pivoting, data exfiltration, or production data modification.
-
-After completion, summarize IDs, validation status, modules, findings, severity counts, and report export paths.
-```
+> Summarize the recorded findings for the current project. Separate confirmed findings from items waiting for review, and flag gaps in evidence or assessment coverage.
 
 ## API Overview
 
@@ -380,7 +362,7 @@ After completion, summarize IDs, validation status, modules, findings, severity 
 | Admin | `/api/admin/users`, `/api/admin/scan-profiles`, `/api/admin/scanner-tools` |
 | AI | `/api/ai-agents/local-model/health`, `/api/ai-agents/local-chat` |
 
-Full OpenAPI documentation is available at `http://localhost:8002/api/docs`.
+The API documentation and OpenAPI schema require an administrator bearer JWT. See the [API and Integration Guide](docs/API_INTEGRATION.md).
 
 ## Local Development
 
@@ -442,7 +424,7 @@ Important environment variables:
 | `SECRET_KEY` | JWT signing secret |
 | `JWT_ALGORITHM` | JWT signing algorithm |
 | `JWT_EXPIRATION` | Access token lifetime in seconds |
-| `AI_PROVIDER` | AI provider identifier, currently `ollama` |
+| `AI_PROVIDER` | Provider identifier. The Compose default is `noovastack-local`. |
 | `AI_BASE_URL` | OpenAI-compatible local model API base URL |
 | `AI_API_KEY` | API key or placeholder required by client |
 | `AI_MODEL` | Local model name |
@@ -586,10 +568,11 @@ docker compose up -d --build frontend backend
 Health checks:
 
 ```text
-GET http://localhost:8002/api/docs
-GET http://localhost:8002/api/ai-agents/local-model/health
-GET http://localhost:8082
+GET http://localhost:8002/health
+GET http://localhost:8082/login
 ```
+
+The API health response is a liveness check. Verify data services and Celery separately with the [Operations Runbook](docs/OPERATIONS_RUNBOOK.md).
 
 If scans do not run:
 
@@ -607,7 +590,7 @@ If scans do not run:
 - `celery-worker` currently uses host networking to reach local network targets. This is useful for lab scans, but production should use explicit network policies and controlled egress.
 - The default admin account is seeded automatically. Replace it or rotate credentials before non-local use.
 - Some scan modules depend on optional external tools. If a tool is not installed in the worker image, the module may be skipped or return a tool-specific error.
-- Generated local reports are stored under `reports/` when exported manually.
+- Browser exports are downloads. Apply your organization’s report retention policy to downloaded copies.
 
 ## Documentation and Workflow Assets
 

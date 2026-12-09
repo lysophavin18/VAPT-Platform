@@ -7,7 +7,7 @@ The platform must ensure that:
 1. Users can access only authorized projects and their child resources.
 2. A guessed identifier cannot bypass project ownership.
 3. Only approved, in-scope assets are scanned.
-4. Restricted scans require independent approval.
+4. Every scan requires security approval. Keep requester and reviewer separate during the pilot.
 5. Approval does not bypass a changed or expired scope.
 6. Scanner execution can be stopped and audited.
 7. Findings, evidence, reports, credentials, and AI data remain confidential.
@@ -57,11 +57,31 @@ Known characteristics:
 - Accounts can be disabled.
 - Access tokens expire based on `JWT_EXPIRATION`.
 - Refresh tokens expire based on `REFRESH_TOKEN_EXPIRATION`.
-- Logout does not revoke an already issued token server-side.
+- Main API access requires an active database-backed session. Logout revokes that session, and a password change revokes the account’s existing sessions.
+- Refresh rotates the refresh token. Reuse of a rotated token revokes its session.
+- Swagger UI, ReDoc, and the OpenAPI schema use a separate administrator JWT check. Include those routes in session-revocation testing.
 - MFA is not implemented.
 - Stored API tokens are not yet recognized by request authentication.
 
-Production should add MFA/SSO, server-side revocation or short-lived access tokens with rotation controls, service-token scope enforcement, and security monitoring.
+Production readiness includes MFA or SSO, consistent session validation across privileged endpoints, service-token scope enforcement where needed, and security monitoring.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant API as FastAPI auth
+    participant DB as PostgreSQL sessions
+    User->>API: Sign in
+    API->>DB: Create session
+    API-->>User: Access JWT and refresh JWT
+    User->>API: Request a protected resource
+    API->>DB: Check active account and session
+    API-->>User: Scoped response
+    User->>API: Refresh before expiry
+    API->>DB: Rotate the refresh token identifier
+    API-->>User: Replacement token pair
+    User->>API: Sign out
+    API->>DB: Revoke the session
+```
 
 ## Sensitive data
 

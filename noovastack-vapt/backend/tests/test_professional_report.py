@@ -31,6 +31,7 @@ def sample_report():
         "sections": {
             "methodology": {"standards": ["OWASP Top 10", "CWE", "CVSS", "OWASP Web Security Testing Guide"]},
             "service_discovery": {"services": [{"host": "178.128.117.187", "port": 8080, "service": "http"}]},
+            "assessment_coverage": {"module_status_counts": {"completed": 3, "skipped": 1}},
         },
         "findings": [
             {
@@ -108,10 +109,56 @@ def test_export_formats_are_generated():
     assert pdf.startswith(b"%PDF")
     assert len(validation["export_sha256"]) == 64
     docx = render_docx_report(report)
-    assert docx.startswith(b"PK")
+    with zipfile.ZipFile(BytesIO(docx)) as archive:
+        document = archive.read("word/document.xml").decode()
+        assert "Long-term remediation" in document
+        assert "Evidence Manifest" in document
     markdown = render_markdown_report(report)
     assert "# NoovaStack VAPT Technical Security Assessment Report" in markdown
+    assert "Remediation Roadmap" in markdown
+    assert "Headers were absent." in markdown
     evidence_zip = render_evidence_zip(report)
     with zipfile.ZipFile(BytesIO(evidence_zip)) as zf:
         manifest = json.loads(zf.read("manifest.json"))
         assert manifest[0]["finding_id"] == "NST-WEB-001"
+
+
+def test_report_with_no_findings_retains_partial_coverage():
+    report = sample_report()
+    report["scan"]["status"] = "failed"
+    report["findings"] = []
+
+    rendered = render_html_report(report)
+
+    assert "Assessment status: Failed. Recorded module outcomes: 3 completed, 1 skipped." in rendered.html
+    assert "No reportable findings were recorded" in rendered.html
+    assert "results may be partial" in rendered.html
+    assert "<h3 class=\"section-heading\">Discovered Services</h3>" in rendered.html
+    assert rendered.normalized["services"][0]["port"] == 8080
+
+
+def test_pdf_fallback_retains_report_details(monkeypatch):
+    from reportlab.platypus import Paragraph, SimpleDocTemplate
+    from weasyprint import HTML
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("Simulated primary renderer failure")
+
+    rendered_text = []
+    build_pdf = SimpleDocTemplate.build
+
+    def record_paragraphs(document, story, *args, **kwargs):
+        rendered_text.extend(item.getPlainText() for item in story if isinstance(item, Paragraph))
+        return build_pdf(document, story, *args, **kwargs)
+
+    monkeypatch.setattr(HTML, "write_pdf", unavailable)
+    monkeypatch.setattr(SimpleDocTemplate, "build", record_paragraphs)
+
+    pdf, validation = render_pdf_report(sample_report())
+
+    assert pdf.startswith(b"%PDF")
+    assert validation["passed"]
+    assert "Assessment Coverage" in rendered_text
+    assert "Remediation Roadmap" in rendered_text
+    assert "Evidence Manifest" in rendered_text
+    assert "Headers were absent." in rendered_text

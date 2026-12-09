@@ -1,6 +1,7 @@
 """
 NoovaStack VAPT Platform - Report Routes
 """
+from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
@@ -188,7 +189,7 @@ async def _build_scan_report_data(db: AsyncSession, scan: Scan):
     report["sections"] = {
         "executive_summary": {
             "title": "Executive Summary",
-            "overview": _executive_overview(project.name if project else None, assets, findings, risk_rating),
+            "overview": _executive_overview(project.name if project else None, assets, findings, scan.status),
             "risk_rating": risk_rating,
             "key_observations": _key_observations(severity_counts, discovered_services, findings),
         },
@@ -218,6 +219,9 @@ async def _build_scan_report_data(db: AsyncSession, scan: Scan):
             "title": "Scan Sessions and Tools",
             "modules": module_rows,
         },
+        "assessment_coverage": {
+            "module_status_counts": dict(Counter(module.status or "unknown" for module in modules)),
+        },
         "service_discovery": {
             "title": "Discovered Services",
             "services": discovered_services,
@@ -238,7 +242,7 @@ async def _build_scan_report_data(db: AsyncSession, scan: Scan):
         },
         "conclusion": {
             "title": "Conclusion",
-            "statement": _conclusion_statement(findings, risk_rating),
+            "statement": _conclusion_statement(findings, scan.status),
         },
     }
     return report
@@ -635,12 +639,12 @@ def _extract_discovered_services(modules: list[ScanModule]) -> list[dict]:
     return sorted(services.values(), key=lambda item: (str(item.get("host")), int(item.get("port") or 0)))
 
 
-def _executive_overview(project_name: str | None, assets: list[Asset], findings: list[Finding], risk_rating: str) -> str:
+def _executive_overview(project_name: str | None, assets: list[Asset], findings: list[Finding], scan_status: str) -> str:
     target_name = project_name or "the assessed target"
+    status = (scan_status or "unknown").replace("_", " ")
     return (
-        f"NoovaStack completed a vulnerability assessment of {target_name} covering {len(assets)} in-scope asset(s). "
-        f"The assessment identified {len(findings)} finding(s), with an overall risk rating of {risk_rating}. "
-        "The most important remediation focus is to reduce exposed attack surface and resolve verified web security misconfigurations."
+        f"The assessment of {target_name} has status {status} and includes {len(assets)} in-scope asset(s). "
+        f"The available results contain {len(findings)} recorded finding(s)."
     )
 
 
@@ -650,8 +654,8 @@ def _key_observations(severity_counts: dict[str, int], services: list[dict], fin
         observations.append("Reachable services were discovered on: " + ", ".join(f"{svc.get('host')}:{svc.get('port')}" for svc in services) + ".")
     if severity_counts:
         observations.append("Finding distribution: " + ", ".join(f"{count} {severity}" for severity, count in sorted(severity_counts.items())) + ".")
-    if findings:
-        observations.append("Verified findings confirmed browser-side and service exposure security control gaps.")
+    if verified_count := sum(finding.integrity_status == "verified" for finding in findings):
+        observations.append(f"{verified_count} recorded finding(s) have verified evidence.")
     if not observations:
         observations.append("No verified vulnerabilities were recorded for this scan.")
     return observations
@@ -670,13 +674,12 @@ def _build_remediation_plan(findings: list[Finding]) -> list[dict]:
     ]
 
 
-def _conclusion_statement(findings: list[Finding], risk_rating: str) -> str:
+def _conclusion_statement(findings: list[Finding], scan_status: str) -> str:
+    if scan_status != "completed":
+        return "Assessment completion is unconfirmed. Review the recorded coverage before relying on these results."
     if not findings:
-        return "No verified vulnerabilities were identified during this assessment. Continue periodic scanning and validate authenticated functionality where applicable."
-    return (
-        f"The assessment completed successfully and produced an overall {risk_rating} risk posture. "
-        "Remediation should prioritize transport security, browser security headers, exposed service review, and validation through a follow-up retest."
-    )
+        return "No findings were recorded. Review the scope and completed checks to understand what was assessed."
+    return "Review the evidence and remediation plan, then validate implemented fixes through a follow-up retest."
 
 
 def _build_report_ai_improvements(scan: Scan, assets: list[Asset], findings: list[Finding], modules: list[ScanModule]) -> dict:

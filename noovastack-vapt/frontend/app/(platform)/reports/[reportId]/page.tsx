@@ -11,7 +11,7 @@ import { SeverityBadge } from '@/components/ui/badge';
 import { useScanReportData } from '@/hooks/use-reports';
 import { api } from '@/lib/api-client';
 import { BRAND } from '@/lib/branding';
-import { formatDate } from '@/lib/utils';
+import { formatDate, titleCase } from '@/lib/utils';
 
 const severityOrder = ['critical', 'high', 'medium', 'low', 'informational'];
 const severityColors: Record<string, string> = {
@@ -34,6 +34,10 @@ export default function ReportPreviewPage({ params }: { params: { reportId: stri
     const message = report.error instanceof Error ? report.error.message : 'Unknown error';
     return <Card className="p-8 text-sm text-red-700">Unable to load report data for scan ID {params.reportId}. {message}</Card>;
   }
+
+  const moduleCounts = Object.entries(data.sections.assessment_coverage?.module_status_counts ?? {});
+  const services = data.sections.service_discovery.services;
+  const evidenceItems = data.sections.evidence_gallery?.items ?? [];
 
   return (
     <>
@@ -109,25 +113,37 @@ export default function ReportPreviewPage({ params }: { params: { reportId: stri
               </div>
             </Section>
 
+            <Section title="Assessment Coverage">
+              <div className="grid gap-3 md:grid-cols-2">
+                <Info label="Assessment status" value={titleCase(data.scan.status) || 'Unknown'} />
+                <Info label="Module outcomes" value={moduleCounts.length
+                  ? moduleCounts.map(([status, count]) => `${titleCase(status)}: ${count}`).join(' · ')
+                  : 'No module outcomes recorded'} />
+              </div>
+            </Section>
+
             <Section title="Discovered Services">
-              <div className="overflow-x-auto">
+              {services.length ? <div className="overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
                   <thead className="text-slate-500"><tr><th className="py-2">Host</th><th>Port</th><th>Service</th><th>Status</th><th>Technology</th></tr></thead>
-                  <tbody>{data.sections.service_discovery.services.map((service) => <tr key={`${service.host}:${service.port}`} className="border-t border-slate-100"><td className="py-3">{service.host}</td><td>{service.port}</td><td>{service.service}</td><td>{service.status_code ?? 'n/a'}</td><td>{[service.server, service.product, service.version].filter(Boolean).join(' ') || 'n/a'}</td></tr>)}</tbody>
+                  <tbody>{services.map((service) => <tr key={`${service.host}:${service.port}`} className="border-t border-slate-100"><td className="py-3">{service.host}</td><td>{service.port}</td><td>{service.service}</td><td>{service.status_code ?? 'n/a'}</td><td>{[service.server, service.product, service.version].filter(Boolean).join(' ') || 'n/a'}</td></tr>)}</tbody>
                 </table>
-              </div>
+              </div> : <p className="text-sm text-slate-600">No service observations were recorded.</p>}
             </Section>
 
             <Section title="Security Findings">
               <div className="space-y-4">
                 {data.findings.map((finding) => <FindingCard key={finding.id} finding={finding} />)}
+                {!data.findings.length && <p className="text-sm text-slate-600">No findings were recorded for this assessment.</p>}
               </div>
             </Section>
 
             <Section title="Evidence Gallery">
-              <p className="mb-4 text-sm leading-6 text-slate-600">{data.sections.evidence_gallery?.description ?? 'Evidence is redacted to preserve sensitive values while keeping enough context for remediation and retesting.'}</p>
+              <p className="mb-4 text-sm leading-6 text-slate-600">{evidenceItems.length
+                ? data.sections.evidence_gallery?.description
+                : 'No finding evidence was recorded.'}</p>
               <div className="grid gap-4 lg:grid-cols-2">
-                {(data.sections.evidence_gallery?.items ?? []).map((item) => <EvidenceCard key={item.id} item={item} />)}
+                {evidenceItems.map((item) => <EvidenceCard key={item.id} item={item} />)}
               </div>
             </Section>
 

@@ -26,8 +26,7 @@ All commands below assume `cd noovastack-vapt` first unless noted.
 ### Running the full stack (Docker)
 
 ```bash
-cp .env.example .env      # first time only; fill SECRET_KEY and INITIAL_ADMIN_PASSWORD
-docker compose up -d --build
+./install.sh
 docker compose ps
 docker compose down
 ```
@@ -97,7 +96,7 @@ Browser -> NGINX :8082 -> Next.js :3000
                                          -> Celery worker (scan, discovery, reporting, scheduling queues)
                                          -> Celery beat (scheduled scan dispatch)
                                          -> Scanner tools (safe HTTP checks, Wapiti, service discovery, TLS checks, depx, ...)
-                                         -> AI provider (OpenAI-compatible /chat/completions; ollama locally, deepseek by default in docker-compose)
+                                         -> AI provider (OpenAI-compatible /chat/completions; configurable provider, noovastack-local in Compose)
 ```
 
 ### Backend (`backend/`)
@@ -114,12 +113,12 @@ Not strict MVC, but close: routes act as controllers, SQLAlchemy models are the 
 - `scans/profiles/__init__.py` — default scan profile definitions (category × depth × mode → module set, risk level). Reference for adding/adjusting profiles.
 - `scans/` — orchestrator, progress tracking, scheduler for scan execution.
 - `tools/adapters/`, `tools/parsers/`, `tools/policies/` — currently empty placeholder packages; not yet wired up. The actual per-tool integration lives in `workers/tasks_scan.py` (see below) — check there first, don't assume these directories hold the logic.
-- `scans/tools.py` — `SCANNER_TOOL_CATALOG`, the source of truth for all 23 integrated scanner tools (id, module name, category, `safe_default`); `MODULE_TO_TOOL`/`EXTERNAL_TOOL_MODULES` derived from it drive dispatch in `tasks_scan.py`.
+- `scans/tools.py` — `SCANNER_TOOL_CATALOG`, the source of truth for the registered scanner tools (id, module name, category, `safe_default`); `MODULE_TO_TOOL`/`EXTERNAL_TOOL_MODULES` derived from it drive dispatch in `tasks_scan.py`.
 - `workers/` — Celery tasks: `tasks_scan.py`, `tasks_discovery.py`, `tasks_reporting.py`, `tasks_scheduling.py`, `tasks_ai.py`, plus `celery_app.py` wiring queues (`asset_discovery`, `scan`, `reporting`, `scheduling`, `ai`). `tasks_scan.py` is where scanner tools are actually invoked: `_resolve_tool_binary` finds the binary, `_external_tool_command` builds its argv per tool id, `_run_limited_command` runs it as a subprocess with a timeout, and `_ingest_tool_findings` parses each tool's stdout into candidate findings (per-tool-id branches, never auto-verified). Adding a new scanner means adding an entry to `SCANNER_TOOL_CATALOG` plus branches in both `_external_tool_command` and `_ingest_tool_findings`. Intrusive tools (`dalfox`, `sqlmap`) additionally require `scan.config.enable_intrusive_tools = true` even if installed.
 - `reporting/` — normalizes findings/evidence into professional report exports (HTML, JSON, PDF, DOCX, Markdown, evidence ZIP).
 - `config.py` — pydantic-settings `Settings`; rejects known-insecure `SECRET_KEY`/admin-password values at startup.
 
-Scan lifecycle through the code: `POST /api/scans` (routes/scans.py) → schema validation → Project/ScanProfile lookup → Scan + ScanModule + AuditLog + ScanSafetyState rows created → `POST /api/scans/{id}/validate` runs `safety/` checks → `POST /api/scans/{id}/launch` only proceeds if validation passed → Celery `tasks_scan.py` executes modules via `tools/adapters` → results normalized into findings/evidence → `reporting/` renders exports.
+See the [assessment workflow diagram](noovastack-vapt/docs/INSTALLATION_AND_SIZING.md#assessment-workflow) for the API, approval, worker, and reporting flow.
 
 ### Frontend (`frontend/`)
 
@@ -144,14 +143,14 @@ This is a security-testing platform; the whole point is that scans cannot run wi
 
 - Assets must be approved and in-scope before a scan can target them.
 - Engagements must be authorized and not expired; testing-window enforcement applies.
-- Deep scans, custom scans, white-box mode, and high-risk profiles require approval gates.
+- Every scan requires security approval before dispatch.
 - Prohibited actions (DoS, brute force, credential theft, malware, persistence, data exfiltration, unauthorized pivoting) must stay blocked, not just logged.
 - All project/engagement/scan/approval actions must go through audit logging.
-- Validate-then-launch is a hard sequence: `POST /api/scans/{id}/launch` should only be reachable after `POST /api/scans/{id}/validate` returns `valid: true`.
+- Readiness and approval are separate checks. The approval flow rechecks readiness before dispatch and the worker checks the recorded scope and approval again.
 
 ## Configuration Notes
 
-- `SECRET_KEY` and `INITIAL_ADMIN_PASSWORD` are required; `config.py` actively rejects a known list of insecure default values at startup.
-- `INITIAL_ADMIN_PASSWORD` reseeds/rotates the admin password on every startup where it's set non-empty — remove it from the environment after first run.
-- AI provider is OpenAI-compatible and swappable via `AI_PROVIDER`/`AI_BASE_URL`/`AI_MODEL`/`AI_API_KEY`; docker-compose defaults to `deepseek`, but local dev has been run against an `ollama`-hosted model too — don't assume a single provider when touching `ai_agents.py` or `tasks_ai.py`.
+- `SECRET_KEY` is required. `INITIAL_ADMIN_PASSWORD` bootstraps the application administrator and is required by the bundled pgAdmin Compose configuration.
+- A changed `INITIAL_ADMIN_PASSWORD` rotates the seeded account password at backend startup. Follow the [installation guide](noovastack-vapt/docs/INSTALLATION_AND_SIZING.md#install-the-small-lab-deployment) when running the bundled lab.
+- AI provider is OpenAI-compatible and swappable via `AI_PROVIDER`/`AI_BASE_URL`/`AI_MODEL`/`AI_API_KEY`; Compose defaults to `noovastack-local` and uses a separately configured endpoint. Handle the configured provider generically when touching `ai_agents.py` or `tasks_ai.py`.
 - `celery-worker` runs with `network_mode: host` in docker-compose (needed to reach local network scan targets in lab setups) while other services use the bridge network — keep this asymmetry in mind when changing worker networking or connection strings (worker uses `127.0.0.1`-based URLs, other services use container hostnames).

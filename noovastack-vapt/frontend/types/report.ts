@@ -113,6 +113,9 @@ export interface VulnerabilityAssessmentReport {
         message?: string | null;
       }>;
     };
+    assessment_coverage?: {
+      module_status_counts: Record<string, number>;
+    };
     service_discovery: {
       title: string;
       services: Array<{

@@ -8,7 +8,7 @@ Use a named administrator account for each person. Do not share the seeded accou
 
 ## User lifecycle
 
-New self-registered accounts receive the `viewer` role. An administrator can update account profiles and roles from **System Administrator**.
+Account registration requires an administrator. Use **System Administrator** to create accounts, set a role, update profiles, and disable access.
 
 Recommended process:
 
@@ -80,7 +80,7 @@ The administration page reports available scanner tools. Worker queues include a
 
 ## CVE intelligence
 
-Celery Beat schedules daily CVE intelligence synchronization and Nuclei template updates. Administrators can inspect status and trigger synchronization through `/api/cve/status` and `/api/cve/sync`.
+Celery Beat schedules NVD updates and CISA Known Exploited Vulnerabilities synchronization every two hours. Nuclei templates update daily. Signed-in users can read `GET /api/cve/status`. Administrators can request a sync with `POST /api/cve/sync`.
 
 Operational checks:
 
@@ -127,9 +127,9 @@ Export important records to tamper-resistant centralized storage in production.
 ## Known administrative gaps
 
 - MFA is not implemented.
-- Logout acknowledges the client action but does not maintain a server-side JWT revocation list.
+- Logout revokes the database-backed session used by the main API. The API documentation endpoints use a separate administrator JWT check.
 - API tokens can be created and revoked, but current request authentication validates JWT access tokens only.
-- The local Compose file contains lab-oriented credentials and port mappings.
+- The bundled Compose environment uses lab port mappings and shares the initial administrator password with pgAdmin at bootstrap.
 - Production-grade database migration and rollback procedures still need to be established.
 
 These gaps must be included in production risk acceptance or resolved before launch.

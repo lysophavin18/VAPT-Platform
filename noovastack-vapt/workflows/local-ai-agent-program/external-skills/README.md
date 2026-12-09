@@ -1,10 +1,10 @@
 # External AI Skill Sources
 
-This directory contains third-party security skill/reference material for NoovaStack local AI workflows.
+This directory records third-party reference material evaluated for NoovaStack. Review and approval are required before adding external material to an operational deployment.
 
 ## Sources
 
-- `hack-skills/`: cloned from `https://github.com/yaklang/hack-skills` at commit `c9a4b9e`.
+- The [historical review](hack-skills-noovastack-review.md) records the assessed revision of the external reference.
 
 ## Use Rules
 

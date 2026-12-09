@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import zipfile
 from copy import deepcopy
@@ -20,6 +21,8 @@ from typing import Any
 
 from jinja2 import Environment, select_autoescape
 
+
+logger = logging.getLogger(__name__)
 
 BRAND_PRODUCT_NAME = "NoovaStack VAPT"
 BRAND_REPORT_TITLE = "NoovaStack VAPT Technical Security Assessment Report"
@@ -91,14 +94,14 @@ body {{ margin: 0; background: #FFFFFF; }}
 a {{ color: {BRAND_PRIMARY_BLUE}; text-decoration: none; }}
 h1, h2, h3, h4 {{ color: {BRAND_NAVY}; font-weight: 700; line-height: 1.2; margin: 0 0 8pt; }}
 h1 {{ font-size: 31pt; letter-spacing: -0.03em; }}
-h2 {{ color: {BRAND_PRIMARY_BLUE}; font-size: 19pt; margin-top: 18pt; padding-bottom: 5pt; border-bottom: 1.3pt solid {BRAND_PRIMARY_BLUE}; }}
+h2 {{ color: {BRAND_PRIMARY_BLUE}; font-size: 19pt; margin-top: 14pt; padding-bottom: 5pt; border-bottom: 1.3pt solid {BRAND_PRIMARY_BLUE}; }}
 h3 {{ font-size: 14pt; margin-top: 12pt; }}
 h4 {{ font-size: 11pt; margin-top: 10pt; }}
 p {{ margin: 0 0 8pt; }}
 ul, ol {{ margin: 0 0 8pt 16pt; padding: 0; }}
 li {{ margin-bottom: 3pt; }}
 table {{ width: 100%; table-layout: fixed; border-collapse: collapse; margin: 8pt 0 12pt; font-size: 8.8pt; }}
-td, th {{ overflow-wrap: anywhere; word-break: break-word; border: 0.6pt solid #D6DEE8; padding: 6pt; vertical-align: top; }}
+td, th {{ overflow-wrap: anywhere; word-break: break-word; border: 0.6pt solid #D6DEE8; padding: 4pt 6pt; vertical-align: top; }}
 th {{ background: {BRAND_NAVY}; color: #FFFFFF; text-align: left; font-weight: 700; }}
 thead {{ display: table-header-group; }}
 tr {{ break-inside: avoid; page-break-inside: avoid; }}
@@ -114,8 +117,8 @@ pre {{ white-space: pre-wrap; background: #F8FAFC; border: 0.6pt solid #D6DEE8; 
 .cover-meta span {{ display: block; color: #BFDDF0; font-size: 7.8pt; text-transform: uppercase; letter-spacing: .08em; }}
 .cover-meta strong {{ display: block; color: #FFFFFF; font-size: 10pt; margin-top: 2pt; overflow-wrap: anywhere; }}
 .section {{ break-before: auto; }}
-.section-heading {{ break-after: avoid; page-break-after: avoid; }}
-.finding-section, .evidence-card, .summary-card {{ break-inside: avoid; page-break-inside: avoid; }}
+.section-heading, h4 {{ break-after: avoid; page-break-after: avoid; }}
+.summary-card {{ break-inside: avoid; page-break-inside: avoid; }}
 .finding-section {{ border-top: 3pt solid {BRAND_PRIMARY_BLUE}; padding-top: 9pt; margin-top: 18pt; }}
 .summary-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 8pt; margin: 10pt 0 12pt; }}
 .summary-card {{ border: 0.7pt solid #D6DEE8; border-radius: 7pt; background: #FCFDFF; padding: 9pt; min-height: 38pt; }}
@@ -146,7 +149,7 @@ REPORT_TEMPLATE = r"""
   <title>{{ report.document_control.Document_Title }}</title>
   <meta name="author" content="{{ brand.company }}">
   <meta name="subject" content="Technical Security Assessment Report">
-  <style>{{ css }}</style>
+  <style>{{ css|safe }}</style>
 </head>
 <body>
   <section class="cover-page">
@@ -197,6 +200,15 @@ REPORT_TEMPLATE = r"""
     <p><strong>Framework references:</strong> {{ report.methodology.frameworks|join(', ') }}</p>
   </section>
 
+  <section id="coverage" class="section">
+    <h2 class="section-heading">Assessment Coverage</h2>
+    <p>{{ report.coverage_summary }}</p>
+    {% if report.services %}
+    <h3 class="section-heading">Discovered Services</h3>
+    <table><thead><tr><th>Host</th><th>Port</th><th>Service</th><th>HTTP Status</th></tr></thead><tbody>{% for service in report.services %}<tr><td>{{ service.host }}</td><td>{{ service.port }}</td><td>{{ service.service }}</td><td>{{ service.status_code }}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<p>No service observations were recorded for this report.</p>{% endif %}
+  </section>
+
   <section id="limitations" class="section">
     <h2 class="section-heading">Assessment Limitations</h2>
     <ul>{% for limitation in report.limitations %}<li>{{ limitation }}</li>{% endfor %}</ul>
@@ -216,7 +228,9 @@ REPORT_TEMPLATE = r"""
 
   <section id="findings-summary" class="section">
     <h2 class="section-heading">Findings Summary Table</h2>
+    {% if report.findings %}
     <table><thead><tr><th>ID</th><th>Finding</th><th>Severity</th><th>CVSS</th><th>Affected Asset</th><th>OWASP</th><th>CWE</th><th>Status</th><th>Priority</th></tr></thead><tbody>{% for finding in report.findings %}<tr><td>{{ finding.stable_id }}</td><td><a href="#finding-{{ finding.stable_id }}">{{ finding.title }}</a></td><td><span class="badge {{ finding.severity_key }}">{{ finding.severity_label }}</span></td><td>{{ finding.cvss_score }}</td><td>{{ finding.affected_asset }}</td><td>{{ finding.owasp_category }}</td><td>{{ finding.cwe_id }}</td><td>{{ finding.status_label }}</td><td>{{ finding.priority_label }}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<p>{{ report.findings_note }}</p>{% endif %}
   </section>
 
   <section id="detailed-findings" class="section">
@@ -239,7 +253,7 @@ REPORT_TEMPLATE = r"""
       <h4>References</h4><ul>{% for ref in finding.references %}<li><a href="{{ ref.url }}">{{ ref.label }}</a></li>{% else %}<li>Not Provided</li>{% endfor %}</ul>
       <h4>Retest Status</h4><p>{{ finding.retest_status }}</p>
     </article>
-    {% endfor %}
+    {% else %}<p>{{ report.findings_note }}</p>{% endfor %}
   </section>
 
   <section id="remediation-roadmap" class="section"><h2 class="section-heading">Remediation Roadmap</h2><table><thead><tr><th>Priority</th><th>Finding ID</th><th>Recommended Action</th><th>Suggested Owner</th><th>Target Timeframe</th><th>Retest Required</th><th>Status</th></tr></thead><tbody>{% for row in report.roadmap %}<tr><td>{{ row.priority }}</td><td>{{ row.finding_id }}</td><td>{{ row.action }}</td><td>{{ row.owner }}</td><td>{{ row.timeframe }}</td><td>{{ row.retest_required }}</td><td>{{ row.status }}</td></tr>{% endfor %}</tbody></table></section>
@@ -278,42 +292,35 @@ def render_pdf_report(report: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
     try:
         from weasyprint import HTML
         pdf = HTML(string=rendered.html, base_url=str(Path(__file__).resolve().parents[2])).write_pdf()
-    except Exception:
+    except Exception as exc:
+        logger.warning("Primary PDF renderer failed (%s); using ReportLab", type(exc).__name__)
         pdf = _fallback_reportlab_pdf(rendered.normalized)
     rendered.validation["export_sha256"] = hashlib.sha256(pdf).hexdigest()
     return pdf, rendered.validation
 
 
 def render_markdown_report(report: dict[str, Any]) -> str:
-    r = normalize_report(report)
-    lines = [f"# {BRAND_REPORT_TITLE}", "", "## Document Control"]
-    lines.extend(f"- **{k.replace('_', ' ')}:** {v}" for k, v in r["document_control"].items())
-    lines += ["", "## Executive Summary", r["executive_summary"], "", "## Findings Summary"]
-    for finding in r["findings"]:
-        lines.append(f"- **{finding['stable_id']}** {finding['title']} ({finding['severity_label']})")
-    lines += ["", "## Detailed Findings"]
-    for finding in r["findings"]:
-        lines += [f"### {finding['stable_id']} | {finding['title']}", finding["summary"], "", f"**Remediation:** {finding['long_term_remediation']}", ""]
-    lines += ["## Conclusion", r["conclusion"]]
-    return "\n".join(lines)
+    sections = [f"# {BRAND_REPORT_TITLE}"]
+    for level, title, paragraphs in _text_sections(normalize_report(report)):
+        sections.append("\n\n".join([f"{'#' * (level + 1)} {title}", *paragraphs]))
+    return "\n\n".join(sections)
 
 
 def render_docx_report(report: dict[str, Any]) -> bytes:
     """Create a minimal editable DOCX without adding a heavy dependency."""
-    r = normalize_report(report)
     body = []
+
     def p(text: str, style: str | None = None) -> None:
         style_xml = f'<w:pPr><w:pStyle w:val="{style}"/></w:pPr>' if style else ""
-        body.append(f"<w:p>{style_xml}<w:r><w:t xml:space='preserve'>{escape(str(text))}</w:t></w:r></w:p>")
+        clean_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", text)
+        runs = "<w:br/>".join(f"<w:t xml:space='preserve'>{escape(line)}</w:t>" for line in clean_text.split("\n"))
+        body.append(f"<w:p>{style_xml}<w:r>{runs}</w:r></w:p>")
+
     p(BRAND_REPORT_TITLE, "Title")
-    p("Document Control", "Heading1")
-    for key, value in r["document_control"].items():
-        p(f"{key.replace('_', ' ')}: {value}")
-    p("Executive Summary", "Heading1"); p(r["executive_summary"])
-    p("Findings Summary", "Heading1")
-    for finding in r["findings"]:
-        p(f"{finding['stable_id']} | {finding['title']} | {finding['severity_label']} | {finding['affected_asset']}")
-    p("Conclusion", "Heading1"); p(r["conclusion"])
+    for level, title, paragraphs in _text_sections(normalize_report(report)):
+        p(title, f"Heading{level}")
+        for paragraph in paragraphs:
+            p(paragraph)
     document_xml = "<?xml version='1.0' encoding='UTF-8' standalone='yes'?><w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'><w:body>" + "".join(body) + "<w:sectPr/></w:body></w:document>"
     content_types = "<?xml version='1.0' encoding='UTF-8'?><Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'><Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/><Default Extension='xml' ContentType='application/xml'/><Override PartName='/word/document.xml' ContentType='application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'/></Types>"
     rels = "<?xml version='1.0' encoding='UTF-8'?><Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument' Target='word/document.xml'/></Relationships>"
@@ -340,6 +347,8 @@ def normalize_report(report: dict[str, Any]) -> dict[str, Any]:
     scan = source.get("scan", {})
     project = source.get("project", {})
     assets = source.get("assets", [])
+    sections = source.get("sections", {})
+    services = sections.get("service_discovery", {}).get("services", [])
     findings = [_normalize_finding(f, idx + 1) for idx, f in enumerate(_reportable_findings(source.get("findings", [])))]
     severity_counts = {key: 0 for key in SEVERITY_ORDER}
     for finding in findings:
@@ -367,22 +376,33 @@ def normalize_report(report: dict[str, Any]) -> dict[str, Any]:
         "Report_Status": "Draft Pending Approval",
     }
     evidence_manifest = _evidence_manifest(findings)
+    findings_note = "No reportable findings were recorded for this assessment."
+    if scan.get("status") != "completed":
+        findings_note += " Assessment completion is unconfirmed, so results may be partial."
     normalized = {
         "document_control": doc,
         "cover_items": [(k.replace("_", " ").replace("Document Title", "Report Title"), v) for k, v in doc.items() if k not in ("Document_Title", "Report_Status")],
         "toc": _toc(),
-        "executive_summary": _executive_summary(doc, findings, assets, highest),
+        "executive_summary": _executive_summary(doc, findings, assets, highest, findings_note),
         "risk_cards": _risk_cards(findings, severity_counts, assets, highest),
         "assessment_overview": _assessment_overview(scan, project, assets),
-        "scope_assets": _scope_assets(assets, source.get("sections", {}).get("service_discovery", {}).get("services", []), project),
+        "scope_assets": _scope_assets(assets, services, project, scan.get("status")),
+        "coverage_summary": _coverage_summary(scan, sections.get("assessment_coverage", {})),
+        "services": [
+            {key: service.get(key) or "Not Provided" for key in ("host", "port", "service", "status_code")}
+            for service in services
+        ],
         "methodology": _methodology(source),
         "limitations": _limitations(scan, assets),
         "risk_methodology": _risk_methodology(),
         "severity_summary": [{"key": k, "label": SEVERITY_LABELS[k], "count": severity_counts.get(k, 0), "color": SEVERITY_COLORS[k]} for k in SEVERITY_ORDER],
         "findings": findings,
+        "findings_note": findings_note,
         "roadmap": _roadmap(findings),
         "positive_observations": _positive_observations(findings, evidence_manifest),
-        "conclusion": _conclusion(findings),
+        "conclusion": _conclusion(findings) if findings else (
+            f"{findings_note} Review the recorded coverage before drawing conclusions about the assessed assets."
+        ),
         "evidence_manifest": evidence_manifest,
         "evidence_manifest_raw": _evidence_manifest(findings, raw=True),
         "references": _references(findings),
@@ -445,7 +465,7 @@ def _normalize_finding(finding: dict[str, Any], index: int) -> dict[str, Any]:
         "http_method": _http_method(finding),
         "environment": finding.get("environment") or "External",
         "status_label": STATUS_LABELS.get(str(finding.get("status") or finding.get("integrity_status") or "verified").lower(), _title_or_default(finding.get("status"), "Verified")),
-        "evidence_status": _title_or_default(finding.get("integrity_status"), "Verified"),
+        "evidence_status": _title_or_default(finding.get("integrity_status"), "Not Recorded"),
         "first_observed": _first_evidence_time(evidence),
         "last_confirmed": _first_evidence_time(evidence),
         "priority_label": _priority_label(sev_key),
@@ -566,15 +586,80 @@ def _evidence_manifest(findings: list[dict[str, Any]], raw: bool = False) -> lis
     return rows or [{"evidence_id": "Not Available", "finding_id": "Not Available", "evidence_type": "Not Available", "affected_asset": "Not Available", "capture_time": "Not Available", "sha256": "Not Available", "hash_wrapped": "Not Available", "redaction_status": "Not Applicable", "included": "No"}]
 
 
+def _text_sections(report: dict[str, Any]):
+    """Use the normalized report to populate formats without the HTML layout."""
+    yield 1, "Document Control", [
+        f"{key.replace('_', ' ')}: {value}" for key, value in report["document_control"].items()
+    ]
+    yield 1, "Executive Summary", [report["executive_summary"]]
+    yield 1, "Scope and Tested Assets", [
+        f"{asset['asset']} | {asset['asset_type']} | {asset['protocol']}:{asset['port']} | {asset['testing_status']}"
+        for asset in report["scope_assets"]
+    ]
+    yield 1, "Assessment Coverage", [report["coverage_summary"]]
+    yield 2, "Discovered Services", [
+        f"{service['host']} | Port {service['port']} | {service['service']} | HTTP status: {service['status_code']}"
+        for service in report["services"]
+    ] or ["No service observations were recorded for this report."]
+    yield 1, "Assessment Methodology", [
+        *report["methodology"]["steps"],
+        "Framework references: " + ", ".join(report["methodology"]["frameworks"]),
+    ]
+    yield 1, "Assessment Limitations", report["limitations"]
+    yield 1, "Findings Severity Summary", [
+        ", ".join(f"{severity['label']}: {severity['count']}" for severity in report["severity_summary"])
+    ]
+    yield 1, "Detailed Findings", [] if report["findings"] else [report["findings_note"]]
+    for finding in report["findings"]:
+        paragraphs = [
+            f"Severity: {finding['severity_label']} | CVSS: {finding['cvss_score']} | "
+            f"Status: {finding['status_label']}",
+            f"Affected asset: {finding['affected_asset']}",
+            finding["summary"],
+        ]
+        if finding["technical_description"] != finding["summary"]:
+            paragraphs.append(f"Technical description: {finding['technical_description']}")
+        for label, field in (
+            ("Business impact", "business_impact"),
+            ("Technical impact", "technical_impact"),
+            ("Immediate mitigation", "immediate_mitigation"),
+            ("Long-term remediation", "long_term_remediation"),
+            ("Verification steps", "verification_steps"),
+        ):
+            paragraphs.append(f"{label}: {finding[field]}")
+        for evidence in finding["evidence"]:
+            paragraphs.extend([
+                f"{evidence['evidence_id']} | {evidence['evidence_type']} | {evidence['capture_time']}",
+                evidence["summary"],
+                evidence["details"],
+            ])
+        yield 2, f"{finding['stable_id']} | {finding['title']}", paragraphs
+    yield 1, "Remediation Roadmap", [
+        f"{row['priority']} | {row['finding_id']} | {row['action']} | {row['timeframe']}"
+        for row in report["roadmap"]
+    ] or ["No finding remediation actions were recorded."]
+    yield 1, "Evidence Manifest", [
+        f"{entry['evidence_id']} | {entry['finding_id']} | {entry['evidence_type']} | SHA-256: {entry['sha256']}"
+        for entry in report["evidence_manifest"] if entry["included"] == "Yes"
+    ] or ["No finding evidence was recorded."]
+    yield 1, "References", [f"{ref['label']}: {ref['url']}" for ref in report["references"]]
+    yield 1, "Conclusion", [report["conclusion"]]
+
+
 def _fallback_reportlab_pdf(report: dict[str, Any]) -> bytes:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
-    buffer = BytesIO(); doc = SimpleDocTemplate(buffer, pagesize=A4); styles = getSampleStyleSheet()
-    story = [Paragraph(BRAND_REPORT_TITLE, styles["Title"]), Spacer(1, 12), Paragraph(report["executive_summary"], styles["BodyText"])]
-    for finding in report.get("findings", []):
-        story += [Paragraph(f"{finding['stable_id']} | {finding['title']}", styles["Heading2"]), Paragraph(finding["summary"], styles["BodyText"])]
-    doc.build(story); return buffer.getvalue()
+    from reportlab.platypus import SimpleDocTemplate, Paragraph
+
+    buffer = BytesIO()
+    styles = getSampleStyleSheet()
+    story = [Paragraph(BRAND_REPORT_TITLE, styles["Title"])]
+    for level, title, paragraphs in _text_sections(report):
+        story.append(Paragraph(escape(title), styles[f"Heading{level}"]))
+        for paragraph in paragraphs:
+            story.append(Paragraph(escape(paragraph).replace("\n", "<br/>"), styles["BodyText"]))
+    SimpleDocTemplate(buffer, pagesize=A4, title=BRAND_REPORT_TITLE).build(story)
+    return buffer.getvalue()
 
 
 def _logo_uri() -> str | None:
@@ -636,13 +721,13 @@ def _duration(start: Any, end: Any) -> str:
 def _assessment_overview(scan: dict[str, Any], project: dict[str, Any], assets: list[dict[str, Any]]) -> list[tuple[str, str]]:
     return [("Project", project.get("name") or "Not Provided"), ("Engagement", scan.get("name") or "Not Provided"), ("Target", _first_asset_value(assets) or "Not Provided"), ("Assessment Type", _assessment_type(scan)), ("Assessment Mode", _title_or_default(scan.get("assessment_mode"), "Black Box")), ("Scan Profile", scan.get("scan_depth") or "Not Provided"), ("Assessment Start", format_datetime(scan.get("started_at"))), ("Assessment Completion", format_datetime(scan.get("completed_at"))), ("Testing Duration", _duration(scan.get("started_at"), scan.get("completed_at"))), ("Environment", project.get("environment") or "External"), ("Lead Tester", BRAND_COMPANY_NAME), ("Reviewer", "Pending"), ("Authorization Status", "Authorized")]
 
-def _scope_assets(assets: list[dict[str, Any]], services: list[dict[str, Any]], project: dict[str, Any]) -> list[dict[str, str]]:
+def _scope_assets(assets: list[dict[str, Any]], services: list[dict[str, Any]], project: dict[str, Any], scan_status: str | None) -> list[dict[str, str]]:
     rows = []
     for asset in assets or []:
         service = next((s for s in services if str(s.get("host")) in str(asset.get("value"))), {})
         value = asset.get("value") or "Not Provided"
         port = str(service.get("port") or _port_from_value(value) or "Not Provided")
-        rows.append({"asset": _host_from_value(value), "asset_type": "Web service" if port in ("80", "443", "8080") else _title_or_default(asset.get("type"), "Asset"), "protocol": "HTTPS" if str(value).startswith("https") or port == "443" else "HTTP" if port in ("80", "8080") else "TCP", "port": port, "environment": project.get("environment") or "External", "testing_status": "Tested", "notes": "Authorized in-scope asset"})
+        rows.append({"asset": _host_from_value(value), "asset_type": "Web service" if port in ("80", "443", "8080") else _title_or_default(asset.get("type"), "Asset"), "protocol": "HTTPS" if str(value).startswith("https") or port == "443" else "HTTP" if port in ("80", "8080") else "TCP", "port": port, "environment": project.get("environment") or "External", "testing_status": "In Scope" if scan_status == "completed" else "Completion Unconfirmed", "notes": "Recorded assessment asset"})
     return rows or [{"asset": "Not Provided", "asset_type": "Not Provided", "protocol": "Not Provided", "port": "Not Provided", "environment": "Not Provided", "testing_status": "Not Tested", "notes": "Not Provided"}]
 
 def _methodology(source: dict[str, Any]) -> dict[str, Any]:
@@ -650,23 +735,32 @@ def _methodology(source: dict[str, Any]) -> dict[str, Any]:
     return {"steps": ["Authorization and scope validation", "Target availability verification", "Service discovery", "HTTP response analysis", "Security-header assessment", "Technology-disclosure analysis", "Evidence collection", "Evidence integrity hashing", "Finding validation", "Severity classification", "Human review", "Report generation"], "frameworks": frameworks}
 
 def _limitations(scan: dict[str, Any], assets: list[dict[str, Any]]) -> list[str]:
-    items = ["Point-in-time assessment", f"{len(assets) or 'No'} external asset{'s' if len(assets) != 1 else ''} tested", "Limited testing duration", "No authenticated testing" if scan.get("assessment_mode") == "black_box" else "Authenticated testing status: Not Provided", "No source-code review", "No destructive testing", "No denial-of-service testing", "No social engineering", "No production-data modification", "No retesting completed"]
+    items = ["Point-in-time assessment", f"{len(assets)} asset(s) in the recorded scope", "Limited testing duration", "No authenticated testing" if scan.get("assessment_mode") == "black_box" else "Authenticated testing status: Not Provided", "No source-code review", "No destructive testing", "No denial-of-service testing", "No social engineering", "No production-data modification", "No retesting completed"]
     return items
 
 def _risk_methodology() -> list[dict[str, str]]:
     return [{"key": "critical", "label": "Critical", "meaning": "Urgent risk with strong evidence of severe technical impact or exposure."}, {"key": "high", "label": "High", "meaning": "Significant exposure or exploitability requiring prompt remediation."}, {"key": "medium", "label": "Medium", "meaning": "Security weakness with meaningful technical impact or defense-in-depth reduction."}, {"key": "low", "label": "Low", "meaning": "Limited-impact issue or hardening gap."}, {"key": "informational", "label": "Informational", "meaning": "Observation requiring validation, tracking, or operational review."}]
 
 def _risk_cards(findings: list[dict[str, Any]], counts: dict[str, int], assets: list[dict[str, Any]], highest: str) -> list[dict[str, Any]]:
-    return [{"label": "Overall Risk Rating", "value": SEVERITY_LABELS.get(highest, "Informational")}, {"label": "Verified Findings", "value": len(findings)}, {"label": "Critical", "value": counts.get("critical", 0)}, {"label": "High", "value": counts.get("high", 0)}, {"label": "Medium", "value": counts.get("medium", 0)}, {"label": "Low", "value": counts.get("low", 0)}, {"label": "Informational", "value": counts.get("informational", 0)}, {"label": "Assets Tested", "value": len(assets)}, {"label": "Retest Required", "value": "Yes" if findings else "Not Applicable"}]
+    return [{"label": "Highest Recorded Severity", "value": SEVERITY_LABELS[highest] if findings else "None Recorded"}, {"label": "Reportable Findings", "value": len(findings)}, {"label": "Critical", "value": counts.get("critical", 0)}, {"label": "High", "value": counts.get("high", 0)}, {"label": "Medium", "value": counts.get("medium", 0)}, {"label": "Low", "value": counts.get("low", 0)}, {"label": "Informational", "value": counts.get("informational", 0)}, {"label": "Assets in Scope", "value": len(assets)}, {"label": "Retest Required", "value": "Yes" if findings else "Not Applicable"}]
 
-def _executive_summary(doc: dict[str, str], findings: list[dict[str, Any]], assets: list[dict[str, Any]], highest: str) -> str:
+def _coverage_summary(scan: dict[str, Any], coverage: dict[str, Any]) -> str:
+    status = _title_or_default(scan.get("status"), "Not Recorded")
+    counts = coverage.get("module_status_counts", {})
+    outcomes = ", ".join(f"{count} {state.replace('_', ' ')}" for state, count in sorted(counts.items()))
+    module_summary = f"Recorded module outcomes: {outcomes}." if outcomes else "No module outcomes were recorded."
+    return f"Assessment status: {status}. {module_summary}"
+
+
+def _executive_summary(doc: dict[str, str], findings: list[dict[str, Any]], assets: list[dict[str, Any]], highest: str, findings_note: str) -> str:
+    scope = f"The recorded scope for {doc['Engagement']} includes {len(assets)} asset(s)."
+    if not findings:
+        return f"{scope} {findings_note} See Assessment Coverage for the recorded assessment status and module outcomes."
     counts = {sev: len([f for f in findings if f["severity_key"] == sev]) for sev in SEVERITY_ORDER}
-    distribution = ", ".join(f"{count} {SEVERITY_LABELS[sev]}" for sev, count in counts.items() if count) or "no verified findings"
-    main_theme = "browser security-header configuration and exposed service validation" if findings else "continued security monitoring"
-    priority = findings[0]["title"] if findings else "Not Applicable"
-    return (f"{BRAND_COMPANY_NAME} conducted an authorized external security assessment of the identified target within the approved scope. The assessment evaluated publicly accessible attack surface and selected application security controls using safe, non-destructive techniques. "
-            f"The assessment covered {len(assets)} tested asset(s) and identified {len(findings)} verified observation(s): {distribution}. The highest identified severity was {SEVERITY_LABELS.get(highest, 'Informational')}. "
-            f"The main risk theme was {main_theme}. Immediate remediation priority should focus on {priority}. This assessment represents a point-in-time review, and focused retesting is recommended after remediation.")
+    distribution = ", ".join(f"{count} {SEVERITY_LABELS[sev]}" for sev, count in counts.items() if count)
+    return (f"{scope} The report contains {len(findings)} observation(s): {distribution}. "
+            f"The highest recorded severity was {SEVERITY_LABELS[highest]}. "
+            f"Review {findings[0]['title']} first and use Assessment Coverage to interpret the results.")
 
 def _finding_summary(title: str, finding: dict[str, Any]) -> str:
     if title == "Missing Browser Security Headers": return "The assessed web service did not present one or more recommended browser security headers in the captured HTTP response evidence."
@@ -747,7 +841,7 @@ def _signoff() -> list[dict[str, str]]:
     return [{"role": role, "name": "Pending", "title": "Pending", "organization": BRAND_COMPANY_NAME if role != "Client Acknowledgement" else "Pending", "signature": "Pending", "date": "Pending"} for role in ["Prepared By", "Reviewed By", "Approved By", "Client Acknowledgement"]]
 
 def _toc() -> list[dict[str, str]]:
-    titles = [("document-control", "Document Control"), ("confidentiality-notice", "Confidentiality Notice"), ("table-of-contents", "Table of Contents"), ("executive-summary", "Executive Summary"), ("assessment-overview", "Assessment Overview"), ("scope", "Scope and Tested Assets"), ("methodology", "Assessment Methodology"), ("limitations", "Assessment Limitations"), ("risk-methodology", "Risk-Rating Methodology"), ("severity-summary", "Findings Severity Summary"), ("findings-summary", "Findings Summary Table"), ("detailed-findings", "Detailed Findings"), ("remediation-roadmap", "Remediation Roadmap"), ("positive-observations", "Positive Security Observations"), ("retest-status", "Retest Status"), ("conclusion", "Conclusion"), ("evidence-manifest", "Evidence Manifest"), ("references", "References"), ("approval", "Approval and Sign-Off")]
+    titles = [("document-control", "Document Control"), ("confidentiality-notice", "Confidentiality Notice"), ("table-of-contents", "Table of Contents"), ("executive-summary", "Executive Summary"), ("assessment-overview", "Assessment Overview"), ("scope", "Scope and Tested Assets"), ("methodology", "Assessment Methodology"), ("coverage", "Assessment Coverage"), ("limitations", "Assessment Limitations"), ("risk-methodology", "Risk-Rating Methodology"), ("severity-summary", "Findings Severity Summary"), ("findings-summary", "Findings Summary Table"), ("detailed-findings", "Detailed Findings"), ("remediation-roadmap", "Remediation Roadmap"), ("positive-observations", "Positive Security Observations"), ("retest-status", "Retest Status"), ("conclusion", "Conclusion"), ("evidence-manifest", "Evidence Manifest"), ("references", "References"), ("approval", "Approval and Sign-Off")]
     return [{"id": i, "title": t} for i, t in titles]
 
 def _priority_label(sev: str) -> str:

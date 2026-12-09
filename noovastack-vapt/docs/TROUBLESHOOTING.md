@@ -12,7 +12,7 @@ Confirm the failure is in the browser, API, worker, database, broker, scanner to
 ## Login returns “Incorrect email or password”
 
 - Confirm the application email/username, not the pgAdmin account.
-- Check that the account is active.
+- Check that the account is active and verified. If a session was revoked, sign in again.
 - Verify backend time and JWT configuration.
 - Do not repeatedly guess production credentials; use the approved reset process.
 
@@ -73,7 +73,7 @@ Confirm broker URL, queue names, worker registration, target connectivity, scann
 
 ## CVE data is stale
 
-- Check the daily task in Celery Beat logs.
+- Check the two-hour NVD and CISA KEV tasks in Celery Beat logs. Scanner-template updates have a separate daily schedule.
 - Verify worker internet access to configured NVD/CISA sources.
 - Check rate limits and TLS/DNS errors.
 - Inspect `cve_sync_state` and last successful timestamps.
