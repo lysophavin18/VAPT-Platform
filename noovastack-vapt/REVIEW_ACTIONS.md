@@ -4,17 +4,17 @@
 > **Scope:** Full project review (architecture, security, code quality, completeness) — backend, frontend, infrastructure
 > **Method:** Read-only review verified against source; every item cites `file:line`
 >
-> Tick items as you fix them. Priority order suggested at the bottom.
+> Historical engineering review. Status and line references reflect the review and later notes. For current behavior and production gaps, see the [documentation index](docs/README.md) and [launch gates](docs/INTERNAL_PRODUCTION_LAUNCH.md#go-live-gates).
 
 ---
 
 ## ✅ HIGH — Must fix (security / correctness risk)
 
 ### Authentication & access control
-- [x] **HIGH** — `SECRET_KEY` falls back to a known default `change-me-in-production-please!!`; if `.env` is missing, every JWT is forgeable.
+- [x] **HIGH** — The legacy `SECRET_KEY` fell back to a known default; if `.env` is missing, every JWT is forgeable.
   - **Fix:** Load from env only and **fail fast** (raise) if key is still the default.
   - Location: `backend/config.py:27`
-- [x] **HIGH** — Seeded admin password `AdminSecure2024!` is hardcoded and never rotated; it's also **pre-filled in the login form**, exposing it in the client bundle.
+- [x] **HIGH** — The legacy seeded admin password was hardcoded and never rotated; it's also **pre-filled in the login form**, exposing it in the client bundle.
   - **Fix:** Generate/require a random admin password at seed time; remove the `defaultValues` pre-fill in the login form.
   - Location: `backend/main.py:68-69`, `frontend/app/(auth)/login/page.tsx:20`
 - [x] **HIGH** — Refresh tokens are accepted as **access tokens**: `get_current_user` never checks the JWT `type` claim.

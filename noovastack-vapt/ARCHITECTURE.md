@@ -20,22 +20,7 @@ NoovaStack VAPT uses a Next.js component-based frontend with React Query hooks, 
 
 ## High-Level System Flow
 
-```text
-User Browser
-  |
-  v
-Next.js Frontend
-  |
-  v
-FastAPI Backend API
-  |
-  |-- PostgreSQL database
-  |-- Redis queue/cache
-  |-- Celery scan workers
-  |-- Reporting engine
-  |-- Safety validation engine
-  |-- Local AI assistant integration
-```
+The [component architecture diagram](docs/INSTALLATION_AND_SIZING.md#component-architecture) shows the deployed services, including the NGINX request paths, Redis queue, Celery scheduler, PostgreSQL, and shared results mount. Use the [production topology](docs/PRODUCTION_DEPLOYMENT.md#recommended-hybrid-architecture) for the split deployment design.
 
 ## Main Layers
 
@@ -134,6 +119,7 @@ Examples:
 | `assets.py` | Asset creation, approval, rejection, discovery |
 | `scans.py` | Scan creation, validation, launch, progress, modules, findings |
 | `findings.py` | Finding review, verification, false-positive status |
+| `patches.py`, `mitigations.py` | Track remediation work, evidence, and verification |
 | `reports.py` | Report data and exports |
 | `ai_agents.py` | Local AI health and chat API |
 | `administration.py` | Admin settings, users, scan profiles, scanner tools |
@@ -202,7 +188,7 @@ Examples:
 | `celery_app.py` | Celery configuration |
 | `tasks_scan.py` | Scan execution and module processing |
 | `tasks_discovery.py` | Asset discovery jobs |
-| `tasks_reporting.py` | Report generation jobs |
+| `tasks_reporting.py` | Returns status metadata for queued report requests |
 | `tasks_scheduling.py` | Scheduled scan execution |
 
 Workers make the platform asynchronous. API routes can create or launch work, while Celery executes scans in the background.
@@ -236,7 +222,7 @@ quick_attack_surface
 
 ### `backend/reporting`
 
-Contains report rendering and normalization logic.
+The report API gathers stored assessment data and calls the renderer in `backend/reporting/professional_report.py`. The PDF export uses HTML layout with a ReportLab fallback. See the [report data flow](docs/USER_GUIDE.md#reports).
 
 The platform can export reports as:
 
@@ -368,51 +354,7 @@ AI Agent
 
 ## Data Flow Example: Creating and Running a Scan
 
-```text
-User clicks New Scan
-  |
-  v
-Next.js page collects form data
-  |
-  v
-React hook calls api.createScan()
-  |
-  v
-POST /api/scans
-  |
-  v
-FastAPI route validates ScanCreate schema
-  |
-  v
-Backend checks Project and ScanProfile
-  |
-  v
-Backend creates Scan, ScanAsset, ScanModule, AuditLog, ScanSafetyState
-  |
-  v
-Frontend calls api.validateScan()
-  |
-  v
-Backend validates scope, asset approval, engagement authorization, approval requirements, prohibited actions
-  |
-  v
-Frontend calls api.launchScan() if valid
-  |
-  v
-Backend queues Celery run_scan task
-  |
-  v
-Celery worker executes scan modules
-  |
-  v
-Findings, evidence, module outputs, events, and scan progress are stored
-  |
-  v
-Frontend polls scan progress/results
-  |
-  v
-User reviews findings and exports report
-```
+The [assessment workflow diagram](docs/INSTALLATION_AND_SIZING.md#assessment-workflow) follows a manual request through readiness checks, reviewer approval, queueing, worker validation, and results. The API dispatches an approved request after rechecking readiness. The worker checks the recorded authorization and scope again before work begins.
 
 ## Data Flow Example: AI Assistant
 

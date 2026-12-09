@@ -17,6 +17,8 @@ Provide access through HTTPS via the organization's VPN or an approved identity-
 
 The repository's current Compose stack is the development baseline. Its worker uses host networking and loopback connections to published PostgreSQL and Redis ports. The API and worker also share a local results volume. The production topology needs explicit private service endpoints and a durable evidence arrangement that both consumers can use. See the [current Compose file](../docker-compose.yml).
 
+Use the [production topology diagram](PRODUCTION_DEPLOYMENT.md#recommended-hybrid-architecture) to assign network and service ownership, then walk through the [release and recovery flow](RELEASE_AND_RECOVERY_LIFECYCLE.md#release-sequence) with the pilot team.
+
 ## Pilot responsibilities
 
 | Owner | Decision or deliverable |

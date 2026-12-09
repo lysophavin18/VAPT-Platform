@@ -4,38 +4,55 @@
 
 The included Docker Compose stack is a local/lab baseline. A production deployment should use managed infrastructure or an orchestrator with immutable images, secret injection, health checks, resource limits, network policies, rolling releases, and durable storage.
 
+Use [Installation and Capacity Planning](INSTALLATION_AND_SIZING.md) to estimate compute, worker slots, and storage before selecting a production topology.
+
 Do not expose the current Compose stack directly to the internet.
 
 ## Recommended hybrid architecture
 
-```text
-Users / CI
-    |
-WAF or identity-aware proxy
-    |
-TLS ingress / load balancer
-    |
-Frontend ── Backend API ── Managed PostgreSQL
-                    |  └── Managed Redis
-                    |       └── Celery scheduler
-                    |
-                    └── Private job queue
-                            ├── Passive/standard scanner pool
-                            ├── Deep scanner pool
-                            └── Ephemeral per-scan jobs
-                                      |
-                              Approved target networks only
+This reference design shows the intended security boundaries for a split deployment. The [bundled Compose diagram](INSTALLATION_AND_SIZING.md#component-architecture) shows the lab wiring.
 
-Private AI endpoint and object storage are reachable only from approved backend/worker identities.
+```mermaid
+flowchart LR
+    Users["Users and integrations"]
+    Assets["Approved assessment assets"]
+
+    subgraph Access["Access layer"]
+        Gateway["TLS ingress and access gateway"]
+    end
+
+    subgraph App["Private application services"]
+        Web["Next.js replicas"]
+        API["FastAPI replicas"]
+        Beat["One active Celery Beat scheduler"]
+    end
+
+    subgraph Data["Private data services"]
+        DB[("PostgreSQL")]
+        Redis[("Authenticated Redis broker")]
+        Evidence[("Durable evidence storage")]
+        AI["Optional private AI provider"]
+    end
+
+    subgraph WorkerZone["Restricted worker network"]
+        Workers["Isolated worker pools"]
+    end
+
+    Users --> Gateway
+    Gateway -->|Pages| Web
+    Gateway -->|API| API
+    API --> DB
+    API -->|Submit approved work| Redis
+    Beat -->|Scheduled jobs| Redis
+    Redis --> Workers
+    Workers -->|Store results| DB
+    Workers -->|Controlled egress| Assets
+    API --- Evidence
+    Workers --- Evidence
+    API -.-> AI
 ```
 
-This combines three useful patterns:
-
-- **Centralized orchestration** for policy, scheduling, evidence, and reports.
-- **Ephemeral or agent-based workers** for segmented environments and stronger scan isolation.
-- **CI/CD integration** through the API for shift-left staging, repository, and image checks.
-
-Cloud API scanning can be added as a separate connector class with least-privilege cloud identities.
+Use private endpoints between services. Restrict who can submit jobs, which networks workers can reach, and which identities can read or write evidence. Validate the evidence storage integration before relying on it for recovery.
 
 ## Environment separation
 
@@ -52,11 +69,11 @@ Never use production customer targets while testing a platform release.
 
 ### Secrets
 
-- Replace hardcoded PostgreSQL and Redis credentials in Compose.
+- Supply unique PostgreSQL and Redis credentials through the production secret configuration.
 - Generate a unique `SECRET_KEY` of at least 32 random bytes.
 - Use separate secrets for database, Redis, pgAdmin, AI providers, and initial administrator.
 - Inject secrets at runtime from Vault, cloud secret managers, SOPS, or sealed secrets.
-- Remove `INITIAL_ADMIN_PASSWORD` after initial account creation or rotation.
+- In production manifests, inject `INITIAL_ADMIN_PASSWORD` for initial account creation or a planned rotation. Give pgAdmin its own credential in that deployment.
 - Rotate any credential exposed in chat, screenshots, shell history, or source control.
 
 ### Network
@@ -70,9 +87,9 @@ Never use production customer targets while testing a platform release.
 ### Identity
 
 - Complete MFA or enterprise SSO for privileged users.
-- Disable public registration unless explicitly required; current registration creates an active viewer.
+- Keep account creation administrator-managed. Verify offboarding and role changes in staging.
 - Use named accounts and least privilege.
-- Add server-side session/token revocation for immediate logout and incident response.
+- Verify database-backed session revocation for the main API and align the separate API documentation authentication check with the deployment’s revocation requirements.
 - Complete API-token validation and scope enforcement before service-token use.
 
 ### Application

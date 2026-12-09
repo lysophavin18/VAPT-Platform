@@ -1,4 +1,4 @@
-#  VAPT Repository
+# NoovaStack VAPT Repository
 
 This repository contains the NoovaStack VAPT platform. The active application lives in `noovastack-vapt/`.
 
@@ -8,8 +8,7 @@ The old root-level VAPT stack has been removed. Do not use root-level `backend/`
 
 ```bash
 cd noovastack-vapt
-cp .env.example .env
-docker compose up -d --build
+./install.sh
 ```
 
 Check services:
@@ -30,19 +29,19 @@ docker compose down
 | --- | --- |
 | Frontend | `http://localhost:3000` |
 | Backend API | `http://localhost:8002` |
-| API Docs | `http://localhost:8002/api/docs` |
+| API docs | `http://localhost:8002/api/docs` (administrator bearer JWT required) |
 | NGINX Proxy | `http://localhost:8082` |
 | PostgreSQL | `localhost:5434` |
 | Redis | `localhost:6381` |
 
-Default local login:
+Initial local sign-in:
 
 | Field | Value |
 | --- | --- |
 | Email | `admin@noovastack.local` |
-| Password | `AdminSecure2024!` |
+| Password | `INITIAL_ADMIN_PASSWORD` in the generated or existing `.env` |
 
-Change default credentials before any non-local deployment.
+The installer binds the bundled lab services to loopback. See the [installation guide](noovastack-vapt/docs/INSTALLATION_AND_SIZING.md) for prerequisites, sizing, and production topology.
 
 ## Repository Layout
 
@@ -96,20 +95,19 @@ Use the repository root for Git:
 
 ```bash
 git status
-git add <paths>
-git commit -m "message"
-git push origin main
+git diff
 ```
 
 Use `noovastack-vapt/` for app commands:
 
 ```bash
 cd noovastack-vapt
-docker compose up -d --build
+./install.sh
 ```
 
 ## More Documentation
 
-- `noovastack-vapt/README.md`
-- `noovastack-vapt/ARCHITECTURE.md`
-- `noovastack-vapt/workflows/local-ai-agent-program/README.md`
+- [Platform README](noovastack-vapt/README.md)
+- [Documentation index](noovastack-vapt/docs/README.md)
+- [Architecture](noovastack-vapt/ARCHITECTURE.md)
+- [AI workflow design references](noovastack-vapt/workflows/local-ai-agent-program/README.md)

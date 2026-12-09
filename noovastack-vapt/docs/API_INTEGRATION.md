@@ -34,8 +34,12 @@ Refresh the session before access-token expiry:
 
 ```bash
 curl --fail-with-body -X POST \
-  "https://vapt.example.com/api/auth/refresh?refresh_token=$REFRESH_TOKEN"
+  'https://vapt.example.com/api/auth/refresh' \
+  -H 'Content-Type: application/json' \
+  --data "{\"refresh_token\":\"$REFRESH_TOKEN\"}"
 ```
+
+Store both replacement tokens from the refresh response and serialize refresh attempts for each session. If logout or reuse detection revokes the session, obtain a new session through login.
 
 ### Current API-token limitation
 
@@ -152,7 +156,7 @@ GET /api/reports/scan/{scan_id}/data
 GET /api/reports/scan/{scan_id}/export?format=json
 ```
 
-Poll with exponential backoff and a maximum interval. Treat `failed`, `blocked`, `cancelled`, and `killed` as terminal states requiring review.
+Poll with exponential backoff and a maximum interval. Treat assessment status and recorded coverage as part of the result when evaluating reports. Treat `failed`, `blocked`, `cancelled`, and `killed` as terminal states requiring review.
 
 ## CI/CD integration pattern
 
@@ -161,7 +165,7 @@ Recommended pipeline behavior:
 1. Use a dedicated project and service user for each application team.
 2. Scan a controlled staging target, repository snapshot, or container image.
 3. Create or reuse approved assets outside the build job.
-4. Request a safe scan and wait for approval when policy requires it.
+4. Request approval and wait for the authorized reviewer’s decision.
 5. Poll to a bounded timeout.
 6. Download machine-readable JSON results.
 7. Fail the release only on an agreed policy such as verified critical findings.

@@ -13,7 +13,7 @@ Only test systems for which your organization has explicit authorization. A targ
 
 ## Sign in and account behavior
 
-Sign in with your email or username and password. The current application uses access and refresh tokens for sessions.
+Sign in with your email or username and password. Ask an administrator to create your account. The application uses access and refresh tokens backed by a server-side session.
 
 - MFA is not implemented in the current release.
 - Ask an administrator to disable an account that should no longer have access.
@@ -95,7 +95,7 @@ The platform validates project ownership, asset-project relationships, engagemen
 
 ### 5. Approval and automatic start
 
-When approval is required, submit the scan request once. A manager, security-team member, or administrator reviews it.
+Every scan requires approval. Submit the scan request once. A manager, security-team member, or administrator reviews it.
 
 After approval, the backend validates the request again and queues the scan automatically. The requester does **not** need to click Start after approval. If dispatch fails, the scan remains approved so an operator can retry without requesting approval again.
 
@@ -125,7 +125,7 @@ Recommended handling:
 
 1. Validate evidence and affected asset.
 2. Confirm severity and business impact.
-3. Assign remediation ownership outside the platform if no owner field is configured.
+3. Assign a technical owner in a linked Patch Management or Mitigation Management record.
 4. Record useful technical context without secrets.
 5. Move the finding through remediation status.
 6. Create a retest after the fix is deployed.
@@ -133,12 +133,31 @@ Recommended handling:
 
 ## Reports
 
-Reports are generated from stored scan, finding, and evidence data. Supported exports include HTML, JSON, PDF, DOCX, Markdown, and evidence ZIP.
+Open **Reports** and choose a completed assessment to preview the saved results. The preview offers PDF, HTML, and JSON downloads. The export API also supports DOCX, Markdown, and evidence ZIP.
+
+Use assessment status and module outcomes to interpret a sparse report. An empty findings section means the report contains no recorded findings. Check the assessment coverage before drawing conclusions.
 
 - Treat every report as confidential.
 - Review AI-generated or automatically generated language before external delivery.
 - Verify that the report contains only the intended project and engagement.
 - Store exports in an approved encrypted repository with a retention policy.
+
+```mermaid
+flowchart LR
+    Records[("Stored assessment, findings, and evidence")]
+    Data["Project-scoped report data"]
+    View["Report preview"]
+    Export["Export renderer"]
+    PDF["PDF, HTML, and JSON"]
+    Other["DOCX, Markdown, and evidence ZIP via API"]
+    Records --> Data
+    Data --> View
+    Data --> Export
+    Export --> PDF
+    Export --> Other
+```
+
+The [API and Integration Guide](API_INTEGRATION.md#monitor-and-collect-results) lists the data and export routes.
 
 ## Generative AI
 

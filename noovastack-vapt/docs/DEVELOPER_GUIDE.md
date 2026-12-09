@@ -4,13 +4,7 @@
 
 The platform is a Next.js frontend backed by FastAPI, PostgreSQL, Redis, Celery workers, Celery Beat, scanner tools, and an optional OpenAI-compatible AI provider.
 
-```text
-Browser → NGINX → Next.js
-              └→ FastAPI → PostgreSQL
-                         → Redis → Celery workers → scanner tools
-                               → Celery Beat
-                         → AI provider
-```
+See the [component architecture diagram](INSTALLATION_AND_SIZING.md#component-architecture) for the request, queue, and data flows.
 
 Primary source directories:
 
@@ -32,10 +26,7 @@ Primary source directories:
 ## Local setup
 
 ```bash
-cp .env.example .env
-openssl rand -hex 32
-# Put the generated value in SECRET_KEY and set a strong initial admin password.
-docker compose up -d --build
+./install.sh
 docker compose ps
 ```
 
@@ -48,7 +39,7 @@ Development endpoints:
 | NGINX | `http://localhost:8082` |
 | pgAdmin | `http://127.0.0.1:5050` |
 
-The API documentation endpoints require an administrator bearer token.
+The API documentation endpoints require an administrator bearer token. Run the installer from `noovastack-vapt/` on Linux or use the [manual setup](INSTALLATION_AND_SIZING.md#manual-compose-setup).
 
 ## Run components outside Docker
 
@@ -70,7 +61,7 @@ npm install
 npm run dev
 ```
 
-Use service URLs that match where each process runs. A container resolves `postgres` and `redis`; a host process normally uses the host-bound ports.
+Use service URLs that match where each process runs. A host-side backend uses host-bound database and Redis ports. Host-side Next.js also needs its API rewrite destination to resolve to the backend because the shipped rewrite uses the Compose hostname `backend`.
 
 ## Authorization requirements for new code
 
@@ -100,7 +91,7 @@ Never accept a `project_id`, `asset_id`, `scan_id`, or `finding_id` and query it
 
 ## Background jobs
 
-Long-running discovery, scans, reporting, monitoring, AI work, and CVE synchronization belong in Celery tasks. API routes should validate and enqueue work, then return a durable identifier.
+Celery handles long-running discovery, assessments, monitoring, AI jobs, and CVE synchronization. Report downloads use the API export routes and build from stored assessment data. The existing report-generation task returns status metadata.
 
 When adding a task:
 
@@ -129,7 +120,7 @@ npx playwright test
 Backend:
 
 ```bash
-pytest backend/tests tests/backend
+python -m pytest backend/tests tests/backend
 ```
 
 Security-sensitive tests should cover IDOR, role boundaries, self-approval, expired approvals, asset-project mismatch, scope changes between request and approval, and prohibited scan configurations.

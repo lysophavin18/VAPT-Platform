@@ -1,5 +1,7 @@
 # NoovaStack VAPT Technical Security Assessment Report
 
+> Historical assessment artifact. Scope and findings reflect the recorded assessment date. See the [User Guide](docs/USER_GUIDE.md#reports) for the current report workflow.
+
 **NoovaStack VAPT Platform**
 **Noova Stack Technology Co., Ltd.**
 **Classification: CONFIDENTIAL**

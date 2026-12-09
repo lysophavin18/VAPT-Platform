@@ -22,7 +22,7 @@ curl --fail http://127.0.0.1:3000/
 docker compose logs --tail=100 backend celery-worker celery-beat
 ```
 
-Also review queue backlog, failed scans, blocked safety actions, database capacity, backup age, CVE synchronization age, and expiring approvals.
+Use `/health` to confirm the API responds. Its component statuses are static. Check PostgreSQL and Redis health in Compose and verify the worker and scheduler separately. Review queue backlog, failed scans, database capacity, backup age, CVE freshness, and expiring approvals.
 
 ## Start, stop, and rebuild
 
@@ -36,13 +36,15 @@ Avoid `docker compose down -v`; `-v` removes named data volumes.
 
 ## Database backup
 
-Create a timestamped logical backup outside the database container:
+Set `VAPT_BACKUP_FILE` to an absolute path in a restricted backup directory outside the checkout. Include the date and time in the filename.
 
 ```bash
-mkdir -p backups
-docker compose exec -T postgres \
-  pg_dump -U noovastack -d noovastack_vapt -Fc \
-  > backups/noovastack_vapt_YYYYMMDD_HHMM.dump
+(
+  umask 077
+  docker compose exec -T postgres \
+    sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+    > "${VAPT_BACKUP_FILE:?Set an absolute backup path outside the checkout}"
+)
 ```
 
 Protect backups as confidential, encrypt them, copy them off-host, and test restoration regularly.
@@ -56,7 +58,7 @@ createdb_command='createdb -U noovastack noovastack_vapt_restore_test'
 docker compose exec -T postgres sh -lc "$createdb_command"
 docker compose exec -T postgres \
   pg_restore -U noovastack -d noovastack_vapt_restore_test --clean --if-exists \
-  < backups/noovastack_vapt_YYYYMMDD_HHMM.dump
+  < "${VAPT_BACKUP_FILE:?Set the backup file to restore}"
 ```
 
 Validate row counts, application startup, project access, findings, reports, and audit records. A production restore requires an approved change plan and maintenance window.
@@ -91,7 +93,7 @@ If approval succeeds but queue dispatch fails, the scan returns to `approved`. R
 
 ## CVE synchronization failure
 
-1. Check Celery Beat emitted the daily task.
+1. Check Celery Beat emitted the two-hour NVD or CISA KEV task. Check the separate daily schedule when diagnosing template updates.
 2. Check worker network access to configured intelligence sources.
 3. Review rate limits and source status.
 4. Confirm database writes and `cve_sync_state` timestamps.
@@ -105,7 +107,7 @@ If a secret is exposed:
 1. Treat it as compromised immediately.
 2. Revoke or rotate it at the source.
 3. Restart affected services with the new secret.
-4. Invalidate sessions where supported.
+4. Revoke the affected sessions. A password change revokes the account’s main API sessions. Check the API documentation endpoints separately.
 5. Review authentication and audit logs.
 6. Remove the value from screenshots, tickets, chat, shell history, and Git history where possible.
 7. Document impact and prevention work.

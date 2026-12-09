@@ -10,6 +10,25 @@ A release is the set of versioned images and compatible configuration that moves
 4. **Promote.** Deploy the same tested image digests with production configuration. Apply reviewed migrations in the planned order. Releases that change storage or schema need a compatibility and recovery plan before rollout.
 5. **Verify.** Check ingress and API health, sign-in, project access, queues, worker and scheduler health, report and evidence retrieval, and the changed behavior. Record the result and close the change only after the agreed observation window.
 
+```mermaid
+flowchart LR
+    Build["Build and record image digests"]
+    Stage["Deploy and test in staging"]
+    Gate{"Staging tests and restore drill pass?"}
+    Fix["Fix the candidate"]
+    Prepare["Confirm backup and rollout plan"]
+    Promote["Promote the tested images"]
+    Check{"Production checks pass?"}
+    Observe["Observe and close the release"]
+    Recover["Stop rollout and follow recovery plan"]
+
+    Build --> Stage --> Gate
+    Gate -->|No| Fix --> Build
+    Gate -->|Yes| Prepare --> Promote --> Check
+    Check -->|Yes| Observe
+    Check -->|No| Recover
+```
+
 ## Rollback and recovery
 
 | Situation | Operator response |
